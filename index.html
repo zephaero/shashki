@@ -48,9 +48,24 @@
           <div id="board" class="board"></div>
         </div>
 
+        <div id="chat-box" class="chat-panel hidden">
+          <div id="chat-messages" class="chat-messages"></div>
+          <div class="quick-chat-row">
+            <button class="classic-btn quick-phrase-btn" data-phrase="Удачи!">Удачи!</button>
+            <button class="classic-btn quick-phrase-btn" data-phrase="Хороший ход!">Хороший ход!</button>
+            <button class="classic-btn quick-phrase-btn" data-phrase="Спасибо за игру!">Спасибо!</button>
+            <button class="classic-btn quick-phrase-btn" data-phrase="GG">GG</button>
+          </div>
+          <div class="join-row">
+            <input type="text" id="chat-input" class="classic-input" maxlength="100" placeholder="Сообщение сопернику...">
+            <button id="chat-send-btn" class="classic-btn">Отпр.</button>
+          </div>
+        </div>
+
         <div class="panel-footer">
           <button id="restart-btn" class="classic-btn">Новая партия</button>
-          <button id="flip-btn" class="classic-btn">Перевернуть доску</button>
+          <button id="rematch-btn" class="classic-btn primary-btn hidden" style="width:auto;">Реванш</button>
+          <button id="flip-btn" class="classic-btn">Перевернуть</button>
           <button id="draw-btn" class="classic-btn">Ничья</button>
           <button id="resign-btn" class="classic-btn danger-btn">Сдаться</button>
         </div>
@@ -113,6 +128,12 @@
                 <button id="quick-match-btn" class="classic-btn primary-btn">Найти игру (по Эло)</button>
                 <button id="cancel-queue-btn" class="classic-btn hidden">Отменить поиск</button>
               </div>
+              <div class="divider"></div>
+              <label>Тип создаваемого стола:</label>
+              <select id="room-rated-select" class="classic-input">
+                <option value="1" selected>Рейтинговая партия (на Эло)</option>
+                <option value="0">Товарищеская партия (без Эло)</option>
+              </select>
               <div class="btn-row">
                 <button id="create-room-btn" class="classic-btn">Создать стол</button>
                 <button id="my-profile-btn" class="classic-btn">Мой профиль</button>
@@ -139,6 +160,13 @@
           </div>
         </div>
 
+        <div class="panel hidden" id="panel-invites">
+          <div class="panel-header">Входящие вызовы на игру (<span id="invites-counter">0</span>)</div>
+          <div class="panel-body">
+            <ul id="invites-list" class="friends-list"></ul>
+          </div>
+        </div>
+
         <div class="panel hidden" id="panel-friends">
           <div class="panel-header">Список друзей</div>
           <div class="panel-body">
@@ -151,7 +179,7 @@
         </div>
 
         <div class="panel" id="panel-leaderboard">
-          <div class="panel-header">Топ игроков (Онлайн: <span id="online-counter">0</span>)</div>
+          <div class="panel-header">Топ игроков (<span id="lb-category-title">Блиц</span>) — Онлайн: <span id="online-counter">0</span></div>
           <div class="panel-body">
             <ul id="leaderboard-list" class="friends-list"></ul>
           </div>
@@ -161,6 +189,12 @@
           <div class="panel-header">Запись партии</div>
           <div class="panel-body">
             <div id="move-log" class="move-log"></div>
+            <div class="btn-row" style="justify-content:center;">
+              <button id="hist-start-btn" class="classic-btn" title="В начало">|◀</button>
+              <button id="hist-prev-btn" class="classic-btn" title="Назад">◀</button>
+              <button id="hist-next-btn" class="classic-btn" title="Вперёд">▶</button>
+              <button id="hist-end-btn" class="classic-btn" title="Текущая позиция">▶|</button>
+            </div>
           </div>
         </div>
       </div>
@@ -188,6 +222,14 @@
         <div class="setting-row">
           <span>Подсветка обязательного боя:</span>
           <button id="must-highlight-btn" class="classic-btn" style="width: 170px;">Подсветка: Вкл</button>
+        </div>
+        <div class="setting-row">
+          <span>Подсветка доступных шашек:</span>
+          <button id="movable-highlight-btn" class="classic-btn" style="width: 170px;">Доступные: Выкл</button>
+        </div>
+        <div class="setting-row">
+          <span>Звуки ходов и боя:</span>
+          <button id="sound-toggle-btn" class="classic-btn" style="width: 170px;">Звук: Вкл</button>
         </div>
 
         <div id="account-settings-box" class="stack-box hidden">
@@ -229,6 +271,11 @@
           </div>
         </div>
 
+        <div id="profile-social-actions" class="btn-row hidden">
+          <button id="profile-friend-toggle-btn" class="classic-btn">Добавить в друзья</button>
+          <button id="profile-invite-game-btn" class="classic-btn primary-btn" style="width:auto;">Пригласить в игру</button>
+        </div>
+
         <div id="profile-edit-box" class="profile-edit hidden">
           <div class="divider"></div>
           <label>Аватарка 1:1 (автообрезка по центру):</label>
@@ -247,6 +294,22 @@
         <div class="divider"></div>
         <div class="history-title">История последних партий</div>
         <div id="profile-history" class="profile-history"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="invite-popup-modal" class="modal-backdrop hidden">
+    <div class="modal-window" style="max-width: 360px;">
+      <div class="panel-header modal-top">
+        <span>Входящий вызов на игру</span>
+        <button id="close-invite-popup-btn" class="modal-close">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="invite-popup-text" class="info-text">Игрок приглашает вас в партию</div>
+        <div class="btn-row">
+          <button id="accept-invite-popup-btn" class="classic-btn primary-btn">Принять вызов</button>
+          <button id="decline-invite-popup-btn" class="classic-btn danger-btn">Отклонить</button>
+        </div>
       </div>
     </div>
   </div>
