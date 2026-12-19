@@ -189,7 +189,7 @@ function getActiveElo(userObj) {
 }
 
 function isOnlineRecent(lastSeen) {
-  return Date.now() - (lastSeen || 0) < 45000;
+  return Date.now() - (lastSeen || 0) < 300000;
 }
 
 async function getUserDoc(login) {
