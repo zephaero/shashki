@@ -58,6 +58,33 @@ let pendingAvatarData = undefined;
 let activeInvitePopup = null;
 let dismissedInviteCodes = new Set();
 
+const SITE_THEMES = ['green', 'red', 'blue', 'cyan', 'purple', 'dark', 'white'];
+const BOARD_THEMES = ['auto', 'classic-green', 'wood', 'tournament-blue', 'graphite'];
+
+function applySiteTheme(themeName) {
+  const val = SITE_THEMES.includes(themeName) ? themeName : 'green';
+  document.body.classList.remove('dark-theme', ...SITE_THEMES.map(t => `theme-${t}`));
+  if (val === 'dark') {
+    document.body.classList.add('dark-theme');
+  } else if (val !== 'green') {
+    document.body.classList.add(`theme-${val}`);
+  }
+  localStorage.setItem('checkers_theme', val);
+  const sel = document.getElementById('theme-select');
+  if (sel) sel.value = val;
+}
+
+function applyBoardTheme(boardName) {
+  const val = BOARD_THEMES.includes(boardName) ? boardName : 'auto';
+  document.body.classList.remove(...BOARD_THEMES.map(b => `board-${b}`));
+  if (val !== 'auto') {
+    document.body.classList.add(`board-${val}`);
+  }
+  localStorage.setItem('checkers_board_theme', val);
+  const sel = document.getElementById('board-theme-select');
+  if (sel) sel.value = val;
+}
+
 function playGameSound(type) {
   if (!soundEnabled) return;
   try {
@@ -71,37 +98,37 @@ function playGameSound(type) {
 
     const now = ctx.currentTime;
     if (type === 'move') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(240, now);
-      osc.frequency.exponentialRampToValueAtTime(110, now + 0.08);
-      gain.gain.setValueAtTime(0.18, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(175, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.065);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
       osc.start(now);
-      osc.stop(now + 0.08);
+      osc.stop(now + 0.065);
     } else if (type === 'capture') {
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(360, now);
-      osc.frequency.exponentialRampToValueAtTime(90, now + 0.14);
-      gain.gain.setValueAtTime(0.22, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.14);
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(80, now + 0.1);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
       osc.start(now);
-      osc.stop(now + 0.14);
+      osc.stop(now + 0.1);
     } else if (type === 'king') {
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(440, now);
-      osc.frequency.setValueAtTime(660, now + 0.09);
-      gain.gain.setValueAtTime(0.18, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.22);
+      osc.frequency.setValueAtTime(330, now);
+      osc.frequency.setValueAtTime(440, now + 0.08);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
       osc.start(now);
-      osc.stop(now + 0.22);
+      osc.stop(now + 0.2);
     } else if (type === 'notify') {
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(520, now);
-      osc.frequency.setValueAtTime(680, now + 0.1);
-      gain.gain.setValueAtTime(0.16, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.24);
+      osc.frequency.setValueAtTime(392, now);
+      osc.frequency.setValueAtTime(494, now + 0.09);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
       osc.start(now);
-      osc.stop(now + 0.24);
+      osc.stop(now + 0.22);
     }
   } catch {}
 }
@@ -201,9 +228,11 @@ async function getUserDoc(login) {
 }
 
 async function applySavedSettings() {
-  const savedTheme = localStorage.getItem('checkers_theme') || 'light';
-  document.body.classList.toggle('dark-theme', savedTheme === 'dark');
-  document.getElementById('theme-select').value = savedTheme;
+  const savedTheme = localStorage.getItem('checkers_theme') || 'green';
+  applySiteTheme(savedTheme === 'light' ? 'green' : savedTheme);
+
+  const savedBoardTheme = localStorage.getItem('checkers_board_theme') || 'auto';
+  applyBoardTheme(savedBoardTheme);
 
   const savedHighlight = localStorage.getItem('checkers_highlight');
   if (savedHighlight !== null) showMustMoveHighlight = savedHighlight === '1';
@@ -283,7 +312,6 @@ function formatClock(sec) {
   const secs = s % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
-
 function updateClockUI() {
   const topColor = flipped ? 1 : -1;
   const bottomColor = flipped ? -1 : 1;
@@ -546,6 +574,7 @@ async function logoutCleanup(msgText) {
   updateStatus();
   updateClockUI();
 }
+
 function updateUserBadge() {
   if (myLogin && myUserData) {
     const tc = parseTimeControl();
@@ -1053,7 +1082,7 @@ async function subscribeToRoom(roomCode, sideColor, isReconnect = false) {
     }
   });
 
-  roomPollTimer = setInterval(syncOnce, 2000);
+  roomPollTimer = setInterval(syncOnce, 10000);
 }
 
 async function handleOpponentRoomSnapshot(oppDoc, isReconnect = false) {
@@ -1347,7 +1376,7 @@ function initBoard() {
   positionCounts = new Map();
   positionCounts.set(getPositionKey(board, turn), 1);
 
-  document.getElementById('move-log').innerHTML = '';
+  updateMoveLog();
 
   if (mode !== 'online' || !onlineActive) {
     const tc = parseTimeControl();
@@ -1569,8 +1598,17 @@ function executeTurn(move, fromNetwork = false) {
 }
 
 function updateMoveLog() {
+  const counterEl = document.getElementById('move-counter');
+  if (counterEl) {
+    const fullMoves = Math.ceil(moveHistory.length / 2);
+    counterEl.textContent = `Ходов: ${fullMoves} (${moveHistory.length})`;
+  }
+
   const logEl = document.getElementById('move-log');
   logEl.innerHTML = '';
+  const activeStep = viewStep === null ? moveHistory.length : viewStep;
+  let activeEl = null;
+
   for (let i = 0; i < moveHistory.length; i += 2) {
     const num = Math.floor(i / 2) + 1;
     const row = document.createElement('div');
@@ -1580,7 +1618,16 @@ function updateMoveLog() {
     wSpan.style.cursor = 'pointer';
     wSpan.textContent = moveHistory[i] || '';
     const wStep = i + 1;
-    wSpan.onclick = () => { viewStep = wStep === moveHistory.length ? null : wStep; render(); updateClockUI(); };
+    if (activeStep === wStep) {
+      wSpan.className = 'active-move-step';
+      activeEl = wSpan;
+    }
+    wSpan.onclick = () => {
+      viewStep = wStep === moveHistory.length ? null : wStep;
+      updateMoveLog();
+      render();
+      updateClockUI();
+    };
     row.appendChild(wSpan);
 
     if (moveHistory[i + 1]) {
@@ -1589,17 +1636,32 @@ function updateMoveLog() {
       bSpan.style.cursor = 'pointer';
       bSpan.textContent = moveHistory[i + 1];
       const bStep = i + 2;
-      bSpan.onclick = () => { viewStep = bStep === moveHistory.length ? null : bStep; render(); updateClockUI(); };
+      if (activeStep === bStep) {
+        bSpan.className = 'active-move-step';
+        activeEl = bSpan;
+      }
+      bSpan.onclick = () => {
+        viewStep = bStep === moveHistory.length ? null : bStep;
+        updateMoveLog();
+        render();
+        updateClockUI();
+      };
       row.appendChild(bSpan);
     }
     logEl.appendChild(row);
   }
-  logEl.scrollTop = logEl.scrollHeight;
+
+  if (activeEl) {
+    activeEl.scrollIntoView({ block: 'nearest' });
+  } else {
+    logEl.scrollTop = logEl.scrollHeight;
+  }
 }
 
 function handleCellClick(r, c) {
   if (viewStep !== null) {
     viewStep = null;
+    updateMoveLog();
     render();
     updateClockUI();
     return;
@@ -1753,9 +1815,11 @@ document.getElementById('settings-modal').addEventListener('click', (e) => {
 });
 
 document.getElementById('theme-select').addEventListener('change', (e) => {
-  const val = e.target.value;
-  document.body.classList.toggle('dark-theme', val === 'dark');
-  localStorage.setItem('checkers_theme', val);
+  applySiteTheme(e.target.value);
+});
+
+document.getElementById('board-theme-select').addEventListener('change', (e) => {
+  applyBoardTheme(e.target.value);
 });
 
 document.getElementById('must-highlight-btn').addEventListener('click', (e) => {
@@ -1991,6 +2055,7 @@ document.querySelectorAll('.quick-phrase-btn').forEach(btn => {
 document.getElementById('hist-start-btn').addEventListener('click', () => {
   if (boardSnapshots.length <= 1) return;
   viewStep = 0;
+  updateMoveLog();
   render();
   updateClockUI();
 });
@@ -1999,6 +2064,7 @@ document.getElementById('hist-prev-btn').addEventListener('click', () => {
   if (boardSnapshots.length <= 1) return;
   const cur = viewStep === null ? boardSnapshots.length - 1 : viewStep;
   viewStep = Math.max(0, cur - 1);
+  updateMoveLog();
   render();
   updateClockUI();
 });
@@ -2007,14 +2073,41 @@ document.getElementById('hist-next-btn').addEventListener('click', () => {
   if (viewStep === null) return;
   const next = viewStep + 1;
   viewStep = next >= boardSnapshots.length - 1 ? null : next;
+  updateMoveLog();
   render();
   updateClockUI();
 });
 
 document.getElementById('hist-end-btn').addEventListener('click', () => {
   viewStep = null;
+  updateMoveLog();
   render();
   updateClockUI();
+});
+
+document.getElementById('copy-moves-btn').addEventListener('click', () => {
+  if (moveHistory.length === 0) return;
+  const lines = [];
+  for (let i = 0; i < moveHistory.length; i += 2) {
+    const num = Math.floor(i / 2) + 1;
+    const w = moveHistory[i] || '';
+    const b = moveHistory[i + 1] || '';
+    lines.push(`${num}. ${w} ${b}`.trim());
+  }
+  navigator.clipboard.writeText(lines.join('\n'));
+  const btn = document.getElementById('copy-moves-btn');
+  const orig = btn.textContent;
+  btn.textContent = 'Готово!';
+  setTimeout(() => { btn.textContent = orig; }, 1200);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'ArrowLeft') {
+    document.getElementById('hist-prev-btn').click();
+  } else if (e.key === 'ArrowRight') {
+    document.getElementById('hist-next-btn').click();
+  }
 });
 
 document.getElementById('time-control').addEventListener('change', () => {
@@ -2132,12 +2225,13 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
 });
 
 setInterval(async () => {
-  if (myLogin) {
+  if (document.hidden) return;
+  if (myLogin && !onlineActive) {
     await callServer({ action: 'update_profile', login: myLogin, ping: true });
     await checkIncomingInvites();
   }
   refreshGlobalLists();
-}, 15000);
+}, 120000);
 
 (async () => {
   await applySavedSettings();
