@@ -548,7 +548,7 @@ body {
 
 .nav-btn:hover {
   background: var(--btn-hover);
-  border-color: #6b9675;
+  border-color: var(--link-hover);
 }
 
 .nav-btn.active {
@@ -572,7 +572,7 @@ body {
 }
 
 .nav-user.clickable:hover {
-  border-color: #6b9675;
+  border-color: var(--link-hover);
 }
 
 .main-grid {
@@ -672,7 +672,7 @@ body {
 
 .player-clock.active-turn {
   background: var(--bg-sub);
-  border-color: #6b9675;
+  border-color: var(--link-hover);
   font-weight: bold;
 }
 
@@ -746,7 +746,7 @@ body {
 }
 
 .cell.can-move {
-  box-shadow: inset 0 0 0 2px #4c9e5e;
+  box-shadow: inset 0 0 0 2px var(--link-hover);
 }
 
 .cell.captured-flash .piece {
@@ -855,7 +855,7 @@ body {
 
 .classic-input:focus {
   outline: none;
-  border-color: #4f855d;
+  border-color: var(--link-hover);
 }
 
 .classic-btn {
@@ -870,7 +870,7 @@ body {
 
 .classic-btn:hover {
   background: var(--btn-hover);
-  border-color: #6b9675;
+  border-color: var(--link-hover);
 }
 
 .danger-btn {
@@ -912,7 +912,7 @@ body {
 
 .room-box {
   background: var(--bg-sub);
-  border: 1px solid #6b9675;
+  border: 1px solid var(--link-hover);
   padding: 6px;
   color: var(--text-main);
 }
@@ -959,7 +959,7 @@ body {
 }
 
 .active-move-step {
-  background: #4f855d;
+  background: var(--nav-active-grad);
   color: #ffffff;
   font-weight: bold;
   padding: 1px 4px;
@@ -1033,8 +1033,8 @@ body {
 }
 
 .modal-close {
-  background: #2b5437;
-  border: 1px solid #1d3b26;
+  background: var(--nav-active-grad);
+  border: 1px solid var(--nav-active-border);
   color: #ffffff;
   width: 22px;
   height: 20px;
@@ -1115,9 +1115,9 @@ body {
 }
 
 .badge-on {
-  background: #234d2c;
-  border: 1px solid #4c8c5a;
-  color: #c8f0d0;
+  background: var(--nav-active-grad);
+  border: 1px solid var(--nav-active-border);
+  color: #ffffff;
   padding: 1px 6px;
   font-size: 11px;
 }
