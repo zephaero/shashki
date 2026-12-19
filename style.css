@@ -42,7 +42,7 @@ body.dark-theme {
   --cell-dark: #385942;
 }
 
-body.theme-red {
+body.color-red {
   --bg-page: #331818;
   --bg-wrapper: #f7f0f0;
   --bg-panel: #ffffff;
@@ -64,7 +64,29 @@ body.theme-red {
   --cell-dark: #8c3838;
 }
 
-body.theme-blue {
+body.dark-theme.color-red {
+  --bg-page: #171111;
+  --bg-wrapper: #241b1b;
+  --bg-panel: #2e2222;
+  --bg-grid: #1f1717;
+  --bg-list: #261c1c;
+  --bg-header: linear-gradient(to bottom, #421d1d, #2b1212);
+  --bg-panel-hdr: linear-gradient(to bottom, #4d2222, #331616);
+  --bg-navbar: #362828;
+  --bg-btn: linear-gradient(to bottom, #453333, #362828);
+  --bg-btn-hover: linear-gradient(to bottom, #523d3d, #403030);
+  --bg-primary: linear-gradient(to bottom, #7a2929, #571c1c);
+  --border-main: #523b3b;
+  --border-soft: #634848;
+  --border-row: #423030;
+  --text-main: #f0e4e4;
+  --text-muted: #b59898;
+  --board-frame: #2b1212;
+  --cell-light: #b89e9e;
+  --cell-dark: #632b2b;
+}
+
+body.color-blue {
   --bg-page: #142238;
   --bg-wrapper: #eef2f7;
   --bg-panel: #ffffff;
@@ -86,7 +108,29 @@ body.theme-blue {
   --cell-dark: #3b6396;
 }
 
-body.theme-cyan {
+body.dark-theme.color-blue {
+  --bg-page: #10141c;
+  --bg-wrapper: #19202b;
+  --bg-panel: #202938;
+  --bg-grid: #151b24;
+  --bg-list: #1b222e;
+  --bg-header: linear-gradient(to bottom, #1b3152, #112036);
+  --bg-panel-hdr: linear-gradient(to bottom, #213b61, #152742);
+  --bg-navbar: #253040;
+  --bg-btn: linear-gradient(to bottom, #2f3d52, #253040);
+  --bg-btn-hover: linear-gradient(to bottom, #394a63, #2d3b4f);
+  --bg-primary: linear-gradient(to bottom, #294d82, #1c365c);
+  --border-main: #384961;
+  --border-soft: #435773;
+  --border-row: #2e3c52;
+  --text-main: #e3ebf5;
+  --text-muted: #96a8c2;
+  --board-frame: #112036;
+  --cell-light: #99a8bd;
+  --cell-dark: #2c476e;
+}
+
+body.color-cyan {
   --bg-page: #123038;
   --bg-wrapper: #edf6f7;
   --bg-panel: #ffffff;
@@ -108,7 +152,29 @@ body.theme-cyan {
   --cell-dark: #338191;
 }
 
-body.theme-purple {
+body.dark-theme.color-cyan {
+  --bg-page: #0f181a;
+  --bg-wrapper: #172529;
+  --bg-panel: #1e3036;
+  --bg-grid: #131f21;
+  --bg-list: #19282b;
+  --bg-header: linear-gradient(to bottom, #184954, #0f3038);
+  --bg-panel-hdr: linear-gradient(to bottom, #1d5763, #133b45);
+  --bg-navbar: #23383d;
+  --bg-btn: linear-gradient(to bottom, #2c464d, #23383d);
+  --bg-btn-hover: linear-gradient(to bottom, #35545c, #2b444a);
+  --bg-primary: linear-gradient(to bottom, #236c7a, #174b54);
+  --border-main: #35545c;
+  --border-soft: #40646e;
+  --border-row: #2b444a;
+  --text-main: #e1f1f5;
+  --text-muted: #93b3ba;
+  --board-frame: #0f3038;
+  --cell-light: #96b5bd;
+  --cell-dark: #255a66;
+}
+
+body.color-purple {
   --bg-page: #241636;
   --bg-wrapper: #f3eff7;
   --bg-panel: #ffffff;
@@ -130,7 +196,29 @@ body.theme-purple {
   --cell-dark: #633e8c;
 }
 
-body.theme-white {
+body.dark-theme.color-purple {
+  --bg-page: #14101a;
+  --bg-wrapper: #201a29;
+  --bg-panel: #292136;
+  --bg-grid: #1b1621;
+  --bg-list: #221b2b;
+  --bg-header: linear-gradient(to bottom, #392157, #26153b);
+  --bg-panel-hdr: linear-gradient(to bottom, #442866, #2e1a47);
+  --bg-navbar: #30273d;
+  --bg-btn: linear-gradient(to bottom, #3d314d, #30273d);
+  --bg-btn-hover: linear-gradient(to bottom, #493b5c, #392e47);
+  --bg-primary: linear-gradient(to bottom, #593387, #3e2261);
+  --border-main: #483b59;
+  --border-soft: #57476b;
+  --border-row: #3a2f47;
+  --text-main: #ebe4f5;
+  --text-muted: #a696ba;
+  --board-frame: #26153b;
+  --cell-light: #a99bb8;
+  --cell-dark: #492e69;
+}
+
+body.color-gray {
   --bg-page: #dcdcdc;
   --bg-wrapper: #ffffff;
   --bg-panel: #ffffff;
@@ -152,10 +240,32 @@ body.theme-white {
   --cell-dark: #7a7a7a;
 }
 
-body.theme-white .header,
-body.theme-white .header-sub,
-body.theme-white .panel-header {
+body.color-gray:not(.dark-theme) .header,
+body.color-gray:not(.dark-theme) .header-sub,
+body.color-gray:not(.dark-theme) .panel-header {
   color: #111111;
+}
+
+body.dark-theme.color-gray {
+  --bg-page: #121212;
+  --bg-wrapper: #1e1e1e;
+  --bg-panel: #262626;
+  --bg-grid: #181818;
+  --bg-list: #202020;
+  --bg-header: linear-gradient(to bottom, #2e2e2e, #1f1f1f);
+  --bg-panel-hdr: linear-gradient(to bottom, #333333, #242424);
+  --bg-navbar: #2b2b2b;
+  --bg-btn: linear-gradient(to bottom, #383838, #2b2b2b);
+  --bg-btn-hover: linear-gradient(to bottom, #424242, #333333);
+  --bg-primary: linear-gradient(to bottom, #4d4d4d, #333333);
+  --border-main: #454545;
+  --border-soft: #525252;
+  --border-row: #363636;
+  --text-main: #e8e8e8;
+  --text-muted: #a3a3a3;
+  --board-frame: #171717;
+  --cell-light: #a8a8a8;
+  --cell-dark: #454545;
 }
 
 body.board-classic-green {
@@ -383,9 +493,8 @@ body {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
   grid-template-rows: repeat(8, 1fr);
-  width: min(100%, 440px);
-  aspect-ratio: 1 / 1;
-  height: auto;
+  width: 440px;
+  height: 440px;
   border: 4px solid var(--board-frame);
   background: var(--board-frame);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
@@ -436,20 +545,18 @@ body {
 
 .cell.hint::after {
   content: "";
-  width: 34%;
-  height: 34%;
+  width: 28%;
+  height: 28%;
   border-radius: 50%;
-  background: rgba(56, 217, 108, 0.85);
-  box-shadow: 0 0 6px rgba(32, 168, 74, 0.7);
+  background: rgba(255, 255, 255, 0.72);
 }
 
 .cell.hint-capture::after {
   content: "";
-  width: 38%;
-  height: 38%;
+  width: 32%;
+  height: 32%;
   border-radius: 50%;
-  background: rgba(255, 68, 68, 0.9);
-  box-shadow: 0 0 8px rgba(220, 38, 38, 0.8);
+  background: rgba(235, 87, 87, 0.85);
 }
 
 .cell.captured-flash::before {
@@ -928,18 +1035,11 @@ body.dark-theme .user-link {
     padding: 6px;
   }
   .board {
-    width: 100%;
-    max-width: calc(100vw - 26px);
-    height: auto;
-    aspect-ratio: 1 / 1;
-    border-width: 3px;
-  }
-  .clock-bar {
-    padding: 4px 6px;
-    gap: 4px;
-  }
-  .player-clock {
-    padding: 4px 6px;
+    width: calc(100vw - 32px);
+    height: calc(100vw - 32px);
+    max-width: 440px;
+    max-height: 440px;
+    border-width: 4px;
   }
   .piece.king::after {
     font-size: 16px;
