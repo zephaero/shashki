@@ -57,6 +57,7 @@ let resultReported = false;
 let pendingAvatarData = undefined;
 let activeInvitePopup = null;
 let dismissedInviteCodes = new Set();
+let otherPlayersOnline = false;
 
 const SITE_COLORS = ['green', 'red', 'blue', 'cyan', 'purple', 'gray'];
 const BOARD_THEMES = ['auto', 'classic-green', 'wood', 'tournament-blue', 'graphite'];
@@ -822,8 +823,9 @@ async function refreshGlobalLists() {
     return;
   }
 
-  const onlineCount = users.filter(u => isOnlineRecent(u.last_seen)).length;
-  document.getElementById('online-counter').textContent = onlineCount;
+  const onlineUsers = users.filter(u => isOnlineRecent(u.last_seen));
+  document.getElementById('online-counter').textContent = onlineUsers.length;
+  otherPlayersOnline = onlineUsers.some(u => u.login !== myLogin);
 
   const sorted = users.slice().sort((a, b) => {
     const sa = getUserStats(a);
@@ -2234,19 +2236,21 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
 });
 
 setInterval(async () => {
-  if (document.hidden) return;
-  if (myLogin && !onlineActive) {
-    await callServer({ action: 'update_profile', login: myLogin, ping: true });
-    await checkIncomingInvites();
-  }
-  refreshGlobalLists();
+  if (document.hidden || !myLogin) return;
+  if (onlineActive) return;
+
+  await refreshGlobalLists();
+  if (!otherPlayersOnline && mode !== 'online') return;
+
+  await callServer({ action: 'update_profile', login: myLogin, ping: true });
+  await checkIncomingInvites();
 }, 120000);
 
 (async () => {
   await applySavedSettings();
   initBoard();
   await refreshGlobalLists();
-  if (myLogin) {
+  if (myLogin && (otherPlayersOnline || mode === 'online')) {
     await checkIncomingInvites();
   }
 
