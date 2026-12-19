@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Русские шашки</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://w3.org' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%232b5437'/><circle cx='32' cy='32' r='22' fill='%23f4f7f5' stroke='%239db2a2' stroke-width='3'/><circle cx='32' cy='32' r='14' fill='none' stroke='%23b5c7b9' stroke-width='2'/></svg>">
   <link rel="stylesheet" href="style.css">
   <script src="appwrite.js"></script>
 </head>
@@ -186,7 +187,7 @@
         </div>
 
         <div class="panel">
-          <div class="panel-header">Запись партии</div>
+          <div class="panel-header">Запись партии (<span id="move-counter">Ходов: 0 (0)</span>)</div>
           <div class="panel-body">
             <div id="move-log" class="move-log"></div>
             <div class="btn-row" style="justify-content:center;">
@@ -194,6 +195,7 @@
               <button id="hist-prev-btn" class="classic-btn" title="Назад">◀</button>
               <button id="hist-next-btn" class="classic-btn" title="Вперёд">▶</button>
               <button id="hist-end-btn" class="classic-btn" title="Текущая позиция">▶|</button>
+              <button id="copy-moves-btn" class="classic-btn" title="Скопировать запись">Копия</button>
             </div>
           </div>
         </div>
@@ -201,7 +203,7 @@
     </div>
 
     <div class="footer">
-      Классические русские шашки (8×8) • Игра с ботами, локально и по сети • ТГ: @zephyrusaero
+      Русские шашки онлайн • Создатель: <a href="https://t.me" target="_blank" class="user-link">@zephyrusaero</a>
     </div>
   </div>
 
@@ -213,23 +215,38 @@
       </div>
       <div class="modal-body">
         <div class="setting-row">
-          <span>Оформление сайта:</span>
-          <select id="theme-select" class="classic-input" style="width: 170px;">
-            <option value="light">Светлая тема</option>
-            <option value="dark">Тёмная тема</option>
+          <span>Цветовая тема сайта:</span>
+          <select id="theme-select" class="classic-input" style="width: 185px;">
+            <option value="green">Зелёная (стандартная)</option>
+            <option value="red">Красная</option>
+            <option value="blue">Синяя</option>
+            <option value="cyan">Голубая</option>
+            <option value="purple">Фиолетовая</option>
+            <option value="dark">Тёмно-серая</option>
+            <option value="white">Белая (чёрный текст)</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <span>Расцветка доски:</span>
+          <select id="board-theme-select" class="classic-input" style="width: 185px;">
+            <option value="auto">Под стиль темы</option>
+            <option value="classic-green">Классическая зелёная</option>
+            <option value="wood">Деревянная (дуб и клён)</option>
+            <option value="tournament-blue">Турнирная синяя</option>
+            <option value="graphite">Графитовая</option>
           </select>
         </div>
         <div class="setting-row">
           <span>Подсветка обязательного боя:</span>
-          <button id="must-highlight-btn" class="classic-btn" style="width: 170px;">Подсветка: Вкл</button>
+          <button id="must-highlight-btn" class="classic-btn" style="width: 185px;">Подсветка: Вкл</button>
         </div>
         <div class="setting-row">
           <span>Подсветка доступных шашек:</span>
-          <button id="movable-highlight-btn" class="classic-btn" style="width: 170px;">Доступные: Выкл</button>
+          <button id="movable-highlight-btn" class="classic-btn" style="width: 185px;">Доступные: Выкл</button>
         </div>
         <div class="setting-row">
           <span>Звуки ходов и боя:</span>
-          <button id="sound-toggle-btn" class="classic-btn" style="width: 170px;">Звук: Вкл</button>
+          <button id="sound-toggle-btn" class="classic-btn" style="width: 185px;">Звук: Вкл</button>
         </div>
 
         <div id="account-settings-box" class="stack-box hidden">
