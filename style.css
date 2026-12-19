@@ -453,7 +453,8 @@ body.dark-theme.color-gray {
   --nav-active-border: #212121;
 }
 
-body.board-classic-green {
+html body.board-classic-green,
+body.dark-theme.board-classic-green {
   --board-frame: #4e6352;
   --sq-light: #ecefe6;
   --sq-dark: #789678;
@@ -461,7 +462,8 @@ body.board-classic-green {
   --sq-last-dark: #8ea880;
 }
 
-body.board-wood {
+html body.board-wood,
+body.dark-theme.board-wood {
   --board-frame: #52361e;
   --sq-light: #f0d9b5;
   --sq-dark: #b58863;
@@ -469,7 +471,8 @@ body.board-wood {
   --sq-last-dark: #c49b56;
 }
 
-body.board-tournament-blue {
+html body.board-tournament-blue,
+body.dark-theme.board-tournament-blue {
   --board-frame: #364b61;
   --sq-light: #dee3e6;
   --sq-dark: #5c7d99;
@@ -477,7 +480,8 @@ body.board-tournament-blue {
   --sq-last-dark: #6d92b0;
 }
 
-body.board-graphite {
+html body.board-graphite,
+body.dark-theme.board-graphite {
   --board-frame: #2b2e33;
   --sq-light: #cfd3d6;
   --sq-dark: #555b63;
