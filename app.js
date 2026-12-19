@@ -58,20 +58,24 @@ let pendingAvatarData = undefined;
 let activeInvitePopup = null;
 let dismissedInviteCodes = new Set();
 
-const SITE_THEMES = ['green', 'red', 'blue', 'cyan', 'purple', 'dark', 'white'];
+const SITE_COLORS = ['green', 'red', 'blue', 'cyan', 'purple', 'gray'];
 const BOARD_THEMES = ['auto', 'classic-green', 'wood', 'tournament-blue', 'graphite'];
 
-function applySiteTheme(themeName) {
-  const val = SITE_THEMES.includes(themeName) ? themeName : 'green';
-  document.body.classList.remove('dark-theme', ...SITE_THEMES.map(t => `theme-${t}`));
-  if (val === 'dark') {
-    document.body.classList.add('dark-theme');
-  } else if (val !== 'green') {
-    document.body.classList.add(`theme-${val}`);
-  }
-  localStorage.setItem('checkers_theme', val);
-  const sel = document.getElementById('theme-select');
-  if (sel) sel.value = val;
+function applySiteTheme(colorName, modeName) {
+  const color = SITE_COLORS.includes(colorName) ? colorName : (localStorage.getItem('checkers_theme_color') || 'green');
+  const modeVal = (modeName === 'dark' || modeName === 'light') ? modeName : (localStorage.getItem('checkers_theme_mode') || 'light');
+
+  document.body.classList.remove('dark-theme', ...SITE_COLORS.map(c => `color-${c}`));
+  if (modeVal === 'dark') document.body.classList.add('dark-theme');
+  if (color !== 'green') document.body.classList.add(`color-${color}`);
+
+  localStorage.setItem('checkers_theme_color', color);
+  localStorage.setItem('checkers_theme_mode', modeVal);
+
+  const colorSel = document.getElementById('theme-color-select');
+  const modeSel = document.getElementById('theme-mode-select');
+  if (colorSel) colorSel.value = color;
+  if (modeSel) modeSel.value = modeVal;
 }
 
 function applyBoardTheme(boardName) {
@@ -228,8 +232,9 @@ async function getUserDoc(login) {
 }
 
 async function applySavedSettings() {
-  const savedTheme = localStorage.getItem('checkers_theme') || 'green';
-  applySiteTheme(savedTheme === 'light' ? 'green' : savedTheme);
+  const savedColor = localStorage.getItem('checkers_theme_color') || 'green';
+  const savedMode = localStorage.getItem('checkers_theme_mode') || 'light';
+  applySiteTheme(savedColor, savedMode);
 
   const savedBoardTheme = localStorage.getItem('checkers_board_theme') || 'auto';
   applyBoardTheme(savedBoardTheme);
@@ -1814,8 +1819,12 @@ document.getElementById('settings-modal').addEventListener('click', (e) => {
   }
 });
 
-document.getElementById('theme-select').addEventListener('change', (e) => {
-  applySiteTheme(e.target.value);
+document.getElementById('theme-color-select').addEventListener('change', (e) => {
+  applySiteTheme(e.target.value, null);
+});
+
+document.getElementById('theme-mode-select').addEventListener('change', (e) => {
+  applySiteTheme(null, e.target.value);
 });
 
 document.getElementById('board-theme-select').addEventListener('change', (e) => {
