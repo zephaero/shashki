@@ -5,10 +5,11 @@ const COL_USERS = 'users';
 const COL_QUEUE = 'queue';
 const COL_ROOMS = 'rooms';
 
-const { Client, Databases, Account, ID, Query, Permission, Role } = Appwrite;
+const { Client, Databases, Account, Functions, ID, Query, Permission, Role } = Appwrite;
 const awClient = new Client().setEndpoint(APPWRITE_ENDPOINT).setProject(APPWRITE_PROJECT_ID);
 const databases = new Databases(awClient);
 const account = new Account(awClient);
+const functions = new Functions(awClient);
 
 let board = [];
 let turn = 1;
@@ -53,6 +54,15 @@ function safeParseJson(str, fallback) {
     return str ? JSON.parse(str) : fallback;
   } catch {
     return fallback;
+  }
+}
+
+async function callServer(payload) {
+  try {
+    const exec = await functions.createExecution('shashki-server', JSON.stringify(payload));
+    return safeParseJson(exec.responseBody, { ok: false });
+  } catch {
+    return { ok: false };
   }
 }
 
@@ -116,12 +126,6 @@ function getActiveElo(userObj) {
   return st[field] || 1200;
 }
 
-function calcEloDelta(myElo, oppElo, score, gamesCount) {
-  const k = gamesCount < 20 ? 40 : (myElo >= 2200 ? 10 : 20);
-  const expected = 1 / (1 + Math.pow(10, (oppElo - myElo) / 400));
-  return Math.round(k * (score - expected));
-}
-
 function isOnlineRecent(lastSeen) {
   return Date.now() - (lastSeen || 0) < 45000;
 }
@@ -146,7 +150,11 @@ async function applySavedSettings() {
   try {
     const acc = await account.get();
     if (acc && acc.name) {
-      const doc = await getUserDoc(acc.name);
+      let doc = await getUserDoc(acc.name);
+      if (!doc) {
+        const res = await callServer({ action: 'init_profile', login: acc.name });
+        if (res.ok) doc = res.user;
+      }
       if (doc) {
         await completeAuth(doc, acc.$id);
       }
@@ -353,49 +361,39 @@ async function finishOnlineGame(winnerColor, reasonText) {
   gameOver = true;
   stopClock();
 
-  if (myLogin && myUserData && opponentName) {
+  if (myLogin && myUserData && opponentName && currentRoomCode) {
     const cat = getRatingCategory(baseTimeSec, incTimeSec);
     const field = getCategoryField(cat);
     const catTitle = getCategoryTitle(cat);
     const dateStr = new Date().toLocaleDateString('ru-RU');
     const tcLabel = baseTimeSec > 0 ? `${Math.floor(baseTimeSec / 60)}+${incTimeSec}` : 'Без часов';
 
-    const st = getUserStats(myUserData);
-    st.games = (st.games || 0) + 1;
-    if (winnerColor === onlineColor) st.wins = (st.wins || 0) + 1;
-    else if (winnerColor !== 0) st.losses = (st.losses || 0) + 1;
-
-    let deltaStr = '0';
-    let newCatElo = st[field] || 1200;
-
-    if (cat) {
-      const score = winnerColor === onlineColor ? 1 : (winnerColor === 0 ? 0.5 : 0);
-      const delta = calcEloDelta(newCatElo, opponentElo, score, st.games - 1);
-      newCatElo = Math.max(100, newCatElo + delta);
-      st[field] = newCatElo;
-      deltaStr = delta >= 0 ? `+${delta}` : `${delta}`;
-    }
-
-    const history = safeParseJson(myUserData.history, []);
-    history.unshift({
+    const historyEntry = {
       date: dateStr,
       opponent: opponentName,
       color: onlineColor === 1 ? 'Белые' : 'Чёрные',
       result: winnerColor === onlineColor ? 'Победа' : (winnerColor === 0 ? 'Ничья' : 'Поражение'),
-      delta: cat ? `${deltaStr} (${catTitle})` : 'Без Эло',
+      delta: catTitle,
       tc: tcLabel
-    });
-
-    const patch = {
-      stats: JSON.stringify(st),
-      history: JSON.stringify(history.slice(0, 30))
     };
 
-    try {
-      const updated = await databases.updateDocument(DB_ID, COL_USERS, myLogin, patch);
-      myUserData = updated;
+    const res = await callServer({
+      action: 'finish_match',
+      login: myLogin,
+      roomCode: currentRoomCode,
+      historyEntry
+    });
+
+    let deltaStr = '0';
+    let newCatElo = getUserStats(myUserData)[field] || 1200;
+
+    if (res.ok && res.user) {
+      myUserData = res.user;
       updateUserBadge();
-    } catch {}
+      const delta = res.delta || 0;
+      deltaStr = delta >= 0 ? `+${delta}` : `${delta}`;
+      newCatElo = getUserStats(myUserData)[field] || 1200;
+    }
 
     const suffix = cat ? ` (Эло ${catTitle}: ${deltaStr})` : '';
     if (winnerColor === 0) {
@@ -417,9 +415,7 @@ async function completeAuth(userDoc, uid) {
   myLogin = userDoc.login;
   myUserData = userDoc;
 
-  try {
-    await databases.updateDocument(DB_ID, COL_USERS, myLogin, { last_seen: Date.now() });
-  } catch {}
+  await callServer({ action: 'update_profile', login: myLogin, ping: true });
 
   updateUserBadge();
   document.getElementById('auth-box').classList.add('hidden');
@@ -433,9 +429,7 @@ async function logoutCleanup(msgText) {
   await cancelSearchQueue();
   leaveRoomSubscription();
   if (myLogin) {
-    try {
-      await databases.updateDocument(DB_ID, COL_USERS, myLogin, { last_seen: 0 });
-    } catch {}
+    await callServer({ action: 'update_profile', login: myLogin, ping: true, offline: true });
   }
   try {
     await account.deleteSession('current');
@@ -653,11 +647,11 @@ async function refreshGlobalLists() {
       delBtn.textContent = 'Убрать';
       delBtn.onclick = async () => {
         const nextFriends = friendsArr.filter(x => x !== fname);
-        const upd = await databases.updateDocument(DB_ID, COL_USERS, myLogin, {
-          friends: JSON.stringify(nextFriends)
-        });
-        myUserData = upd;
-        refreshGlobalLists();
+        const res = await callServer({ action: 'update_profile', login: myLogin, friends: nextFriends });
+        if (res.ok && res.user) {
+          myUserData = res.user;
+          refreshGlobalLists();
+        }
       };
       li.appendChild(delBtn);
       fList.appendChild(li);
@@ -1343,9 +1337,7 @@ document.getElementById('delete-account-btn').addEventListener('click', async ()
   try {
     await databases.deleteDocument(DB_ID, COL_QUEUE, target);
   } catch {}
-  try {
-    await databases.deleteDocument(DB_ID, COL_USERS, target);
-  } catch {}
+  await callServer({ action: 'delete_account', login: target });
   await logoutCleanup('Аккаунт удалён');
   refreshGlobalLists();
 });
@@ -1364,34 +1356,17 @@ document.getElementById('reg-btn').addEventListener('click', async () => {
   }
 
   const techEmail = `${login.toLowerCase()}@shashki.app`;
-  const initialStats = {
-    elo_bullet: 1200,
-    elo_blitz: 1200,
-    elo_rapid: 1200,
-    games: 0,
-    wins: 0,
-    losses: 0,
-    bio: ''
-  };
-
   try {
     try { await account.deleteSession('current'); } catch {}
     const acc = await account.create(ID.unique(), techEmail, password, login);
     await account.createEmailPasswordSession(techEmail, password);
 
-    const created = await databases.createDocument(DB_ID, COL_USERS, login, {
-      login,
-      stats: JSON.stringify(initialStats),
-      avatar: '',
-      history: '[]',
-      last_seen: Date.now(),
-      friends: '[]'
-    }, [
-      Permission.read(Role.any()),
-      Permission.update(Role.user(acc.$id)),
-      Permission.delete(Role.user(acc.$id))
-    ]);
-    await completeAuth(created, acc.$id);
+    const res = await callServer({ action: 'init_profile', login });
+    if (!res.ok || !res.user) {
+      document.getElementById('auth-msg').textContent = res.error || 'Ошибка создания профиля';
+      return;
+    }
+    await completeAuth(res.user, acc.$id);
   } catch (e) {
     document.getElementById('auth-msg').textContent = e && e.message ? e.message : 'Ошибка регистрации';
   }
@@ -1407,7 +1382,11 @@ document.getElementById('login-btn').addEventListener('click', async () => {
     try { await account.deleteSession('current'); } catch {}
     await account.createEmailPasswordSession(techEmail, password);
     const acc = await account.get();
-    const user = await getUserDoc(acc.name || login);
+    let user = await getUserDoc(acc.name || login);
+    if (!user) {
+      const res = await callServer({ action: 'init_profile', login: acc.name || login });
+      if (res.ok) user = res.user;
+    }
     if (!user) {
       document.getElementById('auth-msg').textContent = 'Профиль не найден';
       return;
@@ -1435,11 +1414,11 @@ document.getElementById('add-friend-btn').addEventListener('click', async () => 
   const friendsArr = safeParseJson(myUserData.friends, []);
   if (!friendsArr.includes(target)) {
     friendsArr.push(target);
-    const upd = await databases.updateDocument(DB_ID, COL_USERS, myLogin, {
-      friends: JSON.stringify(friendsArr)
-    });
-    myUserData = upd;
-    refreshGlobalLists();
+    const res = await callServer({ action: 'update_profile', login: myLogin, friends: friendsArr });
+    if (res.ok && res.user) {
+      myUserData = res.user;
+      refreshGlobalLists();
+    }
   }
   document.getElementById('friend-input').value = '';
 });
@@ -1601,26 +1580,22 @@ document.getElementById('remove-avatar-btn').addEventListener('click', () => {
 
 document.getElementById('save-profile-btn').addEventListener('click', async () => {
   if (!myLogin || !myUserData) return;
-  const st = getUserStats(myUserData);
-  st.bio = document.getElementById('profile-bio-input').value.trim().slice(0, 240);
-
-  const patch = {
-    stats: JSON.stringify(st)
-  };
+  const bio = document.getElementById('profile-bio-input').value.trim().slice(0, 240);
+  const payload = { action: 'update_profile', login: myLogin, bio };
   if (pendingAvatarData !== undefined) {
-    patch.avatar = pendingAvatarData;
+    payload.avatar = pendingAvatarData;
   }
-  const upd = await databases.updateDocument(DB_ID, COL_USERS, myLogin, patch);
-  myUserData = upd;
-  document.getElementById('profile-bio-view').textContent = st.bio || 'Описание не заполнено.';
-  document.getElementById('profile-save-msg').textContent = 'Профиль сохранён';
+  const res = await callServer(payload);
+  if (res.ok && res.user) {
+    myUserData = res.user;
+    document.getElementById('profile-bio-view').textContent = bio || 'Описание не заполнено.';
+    document.getElementById('profile-save-msg').textContent = 'Профиль сохранён';
+  }
 });
 
 setInterval(async () => {
   if (myLogin) {
-    try {
-      await databases.updateDocument(DB_ID, COL_USERS, myLogin, { last_seen: Date.now() });
-    } catch {}
+    await callServer({ action: 'update_profile', login: myLogin, ping: true });
   }
   refreshGlobalLists();
 }, 20000);
