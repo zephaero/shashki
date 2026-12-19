@@ -1,6 +1,6 @@
 const APPWRITE_ENDPOINT = 'https://fra.cloud.appwrite.io/v1';
 const APPWRITE_PROJECT_ID = '6b26c064001b5d7e40ed';
-const DB_ID = 'shashki_db';
+const DB_ID = '6b26c24f0026608e135c';
 const COL_USERS = 'users';
 const COL_QUEUE = 'queue';
 const COL_ROOMS = 'rooms';
