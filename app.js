@@ -1,9 +1,9 @@
 const APPWRITE_ENDPOINT = 'https://fra.cloud.appwrite.io/v1';
 const APPWRITE_PROJECT_ID = '6b26c064001b5d7e40ed';
 const DB_ID = '6b26c24f0026608e135c';
-const COL_USERS = 'users';
-const COL_QUEUE = 'queue';
-const COL_ROOMS = 'rooms';
+const COL_USERS = '6b26c26400370f22402c';
+const COL_QUEUE = '6b26c285001781294967';
+const COL_ROOMS = '6b26c290002a5267f3eb';
 
 const { Client, Databases, Account, Functions, ID, Query, Permission, Role } = Appwrite;
 const awClient = new Client().setEndpoint(APPWRITE_ENDPOINT).setProject(APPWRITE_PROJECT_ID);
