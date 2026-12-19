@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Русские шашки</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://w3.org' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%232b5437'/><circle cx='32' cy='32' r='22' fill='%23f4f7f5' stroke='%239db2a2' stroke-width='3'/><circle cx='32' cy='32' r='14' fill='none' stroke='%23b5c7b9' stroke-width='2'/></svg>">
+  <title>Русские Шашки: Играть онлайн</title>
+  <link rel="icon" type="image/x-icon" href="icon.ico">
+  <link rel="shortcut icon" type="image/x-icon" href="icon.ico">
   <link rel="stylesheet" href="style.css">
   <script src="appwrite.js"></script>
 </head>
@@ -215,15 +216,21 @@
       </div>
       <div class="modal-body">
         <div class="setting-row">
-          <span>Цветовая тема сайта:</span>
-          <select id="theme-select" class="classic-input" style="width: 185px;">
+          <span>Цветовая гамма:</span>
+          <select id="theme-color-select" class="classic-input" style="width: 185px;">
             <option value="green">Зелёная (стандартная)</option>
             <option value="red">Красная</option>
             <option value="blue">Синяя</option>
             <option value="cyan">Голубая</option>
             <option value="purple">Фиолетовая</option>
-            <option value="dark">Тёмно-серая</option>
-            <option value="white">Белая (чёрный текст)</option>
+            <option value="gray">Серая / Белая</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <span>Режим оформления:</span>
+          <select id="theme-mode-select" class="classic-input" style="width: 185px;">
+            <option value="light">Светлый</option>
+            <option value="dark">Тёмный</option>
           </select>
         </div>
         <div class="setting-row">
