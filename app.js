@@ -1657,7 +1657,7 @@ function updateMoveLog() {
   }
 
   if (activeEl) {
-    activeEl.scrollIntoView({ block: 'nearest' });
+    logEl.scrollTop = activeEl.offsetTop - logEl.offsetTop - logEl.clientHeight / 2 + activeEl.clientHeight / 2;
   } else {
     logEl.scrollTop = logEl.scrollHeight;
   }
