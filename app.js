@@ -20,9 +20,13 @@ let selected = null;
 let legalMoves = [];
 let gameOver = false;
 let moveHistory = [];
+let boardSnapshots = [];
+let viewStep = null;
 let lastMoveCells = [];
 let isAnimating = false;
 let showMustMoveHighlight = true;
+let showMovableHighlight = false;
+let soundEnabled = true;
 
 let positionCounts = new Map();
 let kingOnlyQuietMoves = 0;
@@ -36,6 +40,7 @@ let clockInterval = null;
 let myUserId = null;
 let myLogin = null;
 let myUserData = null;
+let viewedProfileLogin = null;
 let opponentName = null;
 let opponentElo = 1200;
 let onlineColor = 1;
@@ -47,8 +52,59 @@ let roomPollTimer = null;
 let queueTimer = null;
 let queueJoinedAt = 0;
 let lastProcessedMoveNum = 0;
+let lastProcessedChatId = 0;
 let resultReported = false;
 let pendingAvatarData = undefined;
+let activeInvitePopup = null;
+let dismissedInviteCodes = new Set();
+
+function playGameSound(type) {
+  if (!soundEnabled) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    const now = ctx.currentTime;
+    if (type === 'move') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(110, now + 0.08);
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } else if (type === 'capture') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(360, now);
+      osc.frequency.exponentialRampToValueAtTime(90, now + 0.14);
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.14);
+      osc.start(now);
+      osc.stop(now + 0.14);
+    } else if (type === 'king') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.setValueAtTime(660, now + 0.09);
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.22);
+      osc.start(now);
+      osc.stop(now + 0.22);
+    } else if (type === 'notify') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.setValueAtTime(680, now + 0.1);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.24);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    }
+  } catch {}
+}
 
 function safeParseJson(str, fallback) {
   try {
@@ -84,12 +140,17 @@ function getUserStats(userDoc) {
 function getRoomState(roomDoc) {
   const def = {
     mode: '180|2',
+    rated: true,
+    invite: false,
     status: 'waiting',
     winner: 0,
     reason: '',
     draw_offer: '',
     move_num: 0,
     last_move: null,
+    chat_id: 0,
+    chat_sender: '',
+    chat_text: '',
     updated_at: 0
   };
   if (!roomDoc || !roomDoc.state) return def;
@@ -148,6 +209,14 @@ async function applySavedSettings() {
   if (savedHighlight !== null) showMustMoveHighlight = savedHighlight === '1';
   document.getElementById('must-highlight-btn').textContent = showMustMoveHighlight ? 'Подсветка: Вкл' : 'Подсветка: Выкл';
 
+  const savedMovable = localStorage.getItem('checkers_movable');
+  if (savedMovable !== null) showMovableHighlight = savedMovable === '1';
+  document.getElementById('movable-highlight-btn').textContent = showMovableHighlight ? 'Доступные: Вкл' : 'Доступные: Выкл';
+
+  const savedSound = localStorage.getItem('checkers_sound');
+  if (savedSound !== null) soundEnabled = savedSound === '1';
+  document.getElementById('sound-toggle-btn').textContent = soundEnabled ? 'Звук: Вкл' : 'Звук: Выкл';
+
   try {
     const acc = await account.get();
     if (acc && acc.name) {
@@ -167,6 +236,10 @@ function getPositionKey(b, nextTurn) {
   return `${nextTurn}:` + b.map(row => row.join(',')).join(';');
 }
 
+function cloneBoardState(b) {
+  return b.map(row => row.slice());
+}
+
 function hasOnlyKings(b) {
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
@@ -176,13 +249,14 @@ function hasOnlyKings(b) {
   return true;
 }
 
-function getCapturedSummary() {
+function getCapturedSummary(targetBoard) {
+  const b = targetBoard || board;
   let wCount = 0;
   let bCount = 0;
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
-      if (board[r][c] > 0) wCount++;
-      else if (board[r][c] < 0) bCount++;
+      if (b[r][c] > 0) wCount++;
+      else if (b[r][c] < 0) bCount++;
     }
   }
   return {
@@ -250,7 +324,8 @@ function updateClockUI() {
   setPlayerLabel(topNameEl, topColor);
   setPlayerLabel(bottomNameEl, bottomColor);
 
-  const { capturedByWhite, capturedByBlack, diff } = getCapturedSummary();
+  const activeBoard = viewStep !== null && boardSnapshots[viewStep] ? boardSnapshots[viewStep].board : board;
+  const { capturedByWhite, capturedByBlack, diff } = getCapturedSummary(activeBoard);
   const formatCap = (color) => {
     const cap = color === 1 ? capturedByWhite : capturedByBlack;
     const adv = color === 1 ? diff : -diff;
@@ -346,6 +421,7 @@ function finishLocalGame(winnerColor, reasonText) {
   if (gameOver) return;
   gameOver = true;
   stopClock();
+  playGameSound('notify');
   if (winnerColor === 0) {
     document.getElementById('status').textContent = `Ничья! (${reasonText})`;
   } else {
@@ -362,6 +438,8 @@ async function finishOnlineGame(winnerColor, reasonText) {
   resultReported = true;
   gameOver = true;
   stopClock();
+  playGameSound('notify');
+  document.getElementById('rematch-btn').classList.remove('hidden');
 
   if (myLogin && myUserData && opponentName && currentRoomCode) {
     const cat = getRatingCategory(baseTimeSec, incTimeSec);
@@ -388,6 +466,7 @@ async function finishOnlineGame(winnerColor, reasonText) {
 
     let deltaStr = '0';
     let newCatElo = getUserStats(myUserData)[field] || 1200;
+    const wasRated = res.rated !== false && cat !== null;
 
     if (res.ok && res.user) {
       myUserData = res.user;
@@ -397,14 +476,14 @@ async function finishOnlineGame(winnerColor, reasonText) {
       newCatElo = getUserStats(myUserData)[field] || 1200;
     }
 
-    const suffix = cat ? ` (Эло ${catTitle}: ${deltaStr})` : '';
+    const suffix = wasRated ? ` (Эло ${catTitle}: ${deltaStr})` : ' (Товарищеская)';
     if (winnerColor === 0) {
       document.getElementById('status').textContent = `${reasonText}. Ничья${suffix}`;
     } else {
       const winnerName = winnerColor === 1 ? 'Белые' : 'Чёрные';
       document.getElementById('status').textContent = `${reasonText}. Победили: ${winnerName}${suffix}`;
     }
-    document.getElementById('net-msg').textContent = cat ? `Текущий рейтинг (${catTitle}): ${newCatElo}` : 'Партия завершена';
+    document.getElementById('net-msg').textContent = wasRated ? `Текущий рейтинг (${catTitle}): ${newCatElo}` : 'Товарищеская партия завершена';
     refreshGlobalLists();
   }
 
@@ -422,6 +501,7 @@ async function completeAuth(userDoc, uid) {
   updateUserBadge();
   document.getElementById('auth-box').classList.add('hidden');
   document.getElementById('lobby-box').classList.remove('hidden');
+  document.getElementById('panel-invites').classList.remove('hidden');
   document.getElementById('panel-friends').classList.remove('hidden');
   document.getElementById('account-settings-box').classList.remove('hidden');
   refreshGlobalLists();
@@ -454,8 +534,11 @@ async function logoutCleanup(msgText) {
   document.getElementById('auth-pass').value = '';
   document.getElementById('auth-msg').textContent = msgText || '';
   document.getElementById('room-info').classList.add('hidden');
+  document.getElementById('chat-box').classList.add('hidden');
+  document.getElementById('rematch-btn').classList.add('hidden');
   document.getElementById('auth-box').classList.remove('hidden');
   document.getElementById('lobby-box').classList.add('hidden');
+  document.getElementById('panel-invites').classList.add('hidden');
   document.getElementById('panel-friends').classList.add('hidden');
   document.getElementById('account-settings-box').classList.add('hidden');
   document.getElementById('settings-modal').classList.add('hidden');
@@ -476,6 +559,107 @@ function updateUserBadge() {
   }
 }
 
+async function toggleFriend(targetLogin) {
+  if (!myLogin || !myUserData || !targetLogin || targetLogin === myLogin) return;
+  const friendsArr = safeParseJson(myUserData.friends, []);
+  const exists = friendsArr.includes(targetLogin);
+  const nextFriends = exists ? friendsArr.filter(x => x !== targetLogin) : [...friendsArr, targetLogin];
+  const res = await callServer({ action: 'update_profile', login: myLogin, friends: nextFriends });
+  if (res.ok && res.user) {
+    myUserData = res.user;
+    refreshGlobalLists();
+    if (viewedProfileLogin === targetLogin) {
+      const btn = document.getElementById('profile-friend-toggle-btn');
+      btn.textContent = nextFriends.includes(targetLogin) ? 'Удалить из друзей' : 'Добавить в друзья';
+    }
+  }
+}
+
+async function sendDirectInvite(targetLogin) {
+  if (!myLogin || !myUserId || !targetLogin || targetLogin === myLogin) return;
+  await cancelSearchQueue();
+  leaveRoomSubscription();
+  onlineActive = false;
+
+  const tc = parseTimeControl();
+  const isRated = document.getElementById('room-rated-select').value === '1';
+  const code = Math.random().toString(36).substring(2, 7).toUpperCase();
+  const wState = {
+    mode: tc.raw,
+    rated: isRated,
+    invite: true,
+    status: 'waiting',
+    winner: 0,
+    reason: '',
+    draw_offer: '',
+    move_num: 0,
+    last_move: null,
+    chat_id: 0,
+    chat_sender: '',
+    chat_text: '',
+    updated_at: Date.now()
+  };
+
+  await databases.createDocument(DB_ID, COL_ROOMS, `${code}_W`, {
+    white: myLogin,
+    black: targetLogin,
+    state: JSON.stringify(wState),
+    moves: ''
+  }, [
+    Permission.read(Role.users()),
+    Permission.update(Role.user(myUserId))
+  ]);
+
+  document.getElementById('profile-modal').classList.add('hidden');
+  switchMode('online', false);
+  document.getElementById('room-code').textContent = code;
+  document.getElementById('room-info').classList.remove('hidden');
+  document.getElementById('net-msg').textContent = `Приглашение отправлено игроку ${targetLogin}...`;
+  await subscribeToRoom(code, 1);
+  updateStatus();
+}
+
+async function acceptInviteCode(code, whiteName, rawMode, isRated) {
+  if (!myLogin || !myUserId || !code) return;
+  await cancelSearchQueue();
+  leaveRoomSubscription();
+  onlineActive = false;
+
+  const bState = {
+    mode: rawMode || '180|2',
+    rated: isRated !== false,
+    invite: true,
+    status: 'playing',
+    winner: 0,
+    reason: '',
+    draw_offer: '',
+    move_num: 0,
+    last_move: null,
+    chat_id: 0,
+    chat_sender: '',
+    chat_text: '',
+    updated_at: Date.now()
+  };
+
+  try {
+    await databases.createDocument(DB_ID, COL_ROOMS, `${code}_B`, {
+      white: whiteName,
+      black: myLogin,
+      state: JSON.stringify(bState),
+      moves: ''
+    }, [
+      Permission.read(Role.users()),
+      Permission.update(Role.user(myUserId))
+    ]);
+    document.getElementById('invite-popup-modal').classList.add('hidden');
+    activeInvitePopup = null;
+    switchMode('online', false);
+    await subscribeToRoom(code, -1);
+  } catch {
+    document.getElementById('net-msg').textContent = 'Приглашение уже неактивно';
+  }
+}
+
 async function openProfile(username) {
   if (!username) return;
   const data = await getUserDoc(username);
@@ -484,8 +668,12 @@ async function openProfile(username) {
     return;
   }
   document.getElementById('search-profile-msg').textContent = '';
+  viewedProfileLogin = data.login;
 
   const st = getUserStats(data);
+  const gamesCount = st.games || 0;
+  const winsCount = st.wins || 0;
+  const winrate = gamesCount > 0 ? Math.round((winsCount / gamesCount) * 100) : 0;
 
   document.getElementById('modal-title').textContent = `Профиль: ${data.login}`;
   document.getElementById('profile-username').textContent = data.login;
@@ -498,7 +686,7 @@ async function openProfile(username) {
   document.getElementById('elo-bullet-val').textContent = st.elo_bullet || 1200;
   document.getElementById('elo-blitz-val').textContent = st.elo_blitz || 1200;
   document.getElementById('elo-rapid-val').textContent = st.elo_rapid || 1200;
-  document.getElementById('profile-stats').textContent = `Партий: ${st.games || 0} | Побед: ${st.wins || 0} | Поражений: ${st.losses || 0}`;
+  document.getElementById('profile-stats').textContent = `Партий: ${gamesCount} | Побед: ${winsCount} | Поражений: ${st.losses || 0} | Винрейт: ${winrate}%`;
   document.getElementById('profile-bio-view').textContent = st.bio || 'Описание не заполнено.';
 
   const img = document.getElementById('profile-avatar-img');
@@ -513,8 +701,10 @@ async function openProfile(username) {
     placeholder.classList.remove('hidden');
   }
 
+  const socialBox = document.getElementById('profile-social-actions');
   const editBox = document.getElementById('profile-edit-box');
   if (data.login === myLogin) {
+    socialBox.classList.add('hidden');
     editBox.classList.remove('hidden');
     document.getElementById('profile-bio-input').value = st.bio || '';
     document.getElementById('avatar-file-input').value = '';
@@ -522,6 +712,13 @@ async function openProfile(username) {
     document.getElementById('profile-save-msg').textContent = '';
   } else {
     editBox.classList.add('hidden');
+    if (myLogin && myUserData) {
+      socialBox.classList.remove('hidden');
+      const friendsArr = safeParseJson(myUserData.friends, []);
+      document.getElementById('profile-friend-toggle-btn').textContent = friendsArr.includes(data.login) ? 'Удалить из друзей' : 'Добавить в друзья';
+    } else {
+      socialBox.classList.add('hidden');
+    }
   }
 
   const historyEl = document.getElementById('profile-history');
@@ -581,6 +778,7 @@ async function refreshGlobalLists() {
   const tc = parseTimeControl();
   const cat = getRatingCategory(tc.baseSec, tc.incSec);
   const field = getCategoryField(cat);
+  document.getElementById('lb-category-title').textContent = getCategoryTitle(cat);
 
   let users = [];
   try {
@@ -628,6 +826,9 @@ async function refreshGlobalLists() {
     const friendsArr = safeParseJson(myUserData.friends, []);
     const fList = document.getElementById('friends-list');
     fList.innerHTML = '';
+    if (friendsArr.length === 0) {
+      fList.innerHTML = '<li>Список друзей пуст</li>';
+    }
     for (const fname of friendsArr) {
       const fRow = users.find(u => u.login === fname);
       const fSt = getUserStats(fRow);
@@ -645,21 +846,107 @@ async function refreshGlobalLists() {
       left.appendChild(document.createTextNode(` (${fElo})`));
       li.appendChild(left);
 
+      const btns = document.createElement('span');
+      btns.style.display = 'flex';
+      btns.style.gap = '4px';
+
+      if (isOn) {
+        const invBtn = document.createElement('button');
+        invBtn.className = 'classic-btn';
+        invBtn.textContent = 'Вызвать';
+        invBtn.onclick = () => sendDirectInvite(fname);
+        btns.appendChild(invBtn);
+      }
+
       const delBtn = document.createElement('button');
       delBtn.className = 'classic-btn';
-      delBtn.textContent = 'Убрать';
-      delBtn.onclick = async () => {
-        const nextFriends = friendsArr.filter(x => x !== fname);
-        const res = await callServer({ action: 'update_profile', login: myLogin, friends: nextFriends });
-        if (res.ok && res.user) {
-          myUserData = res.user;
-          refreshGlobalLists();
-        }
-      };
-      li.appendChild(delBtn);
+      delBtn.textContent = '×';
+      delBtn.title = 'Удалить из друзей';
+      delBtn.onclick = () => toggleFriend(fname);
+      btns.appendChild(delBtn);
+
+      li.appendChild(btns);
       fList.appendChild(li);
     }
   }
+}
+
+async function checkIncomingInvites() {
+  if (!myLogin) return;
+  try {
+    const res = await databases.listDocuments(DB_ID, COL_ROOMS, [Query.limit(40)]);
+    const now = Date.now();
+    const invites = (res.documents || []).filter(r => {
+      if (!r.$id.endsWith('_W')) return false;
+      if (r.black !== myLogin) return false;
+      const st = getRoomState(r);
+      return st.status === 'waiting' && st.invite === true && (now - st.updated_at) < 180000;
+    });
+
+    document.getElementById('invites-counter').textContent = invites.length;
+    const invList = document.getElementById('invites-list');
+    invList.innerHTML = '';
+
+    if (invites.length === 0) {
+      invList.innerHTML = '<li>Нет активных вызовов</li>';
+      return;
+    }
+
+    for (const doc of invites) {
+      const code = doc.$id.slice(0, -2);
+      const st = getRoomState(doc);
+      const tc = parseTimeControl(st.mode);
+      const tcLabel = tc.baseSec > 0 ? `${Math.floor(tc.baseSec / 60)}+${tc.incSec}` : 'Без часов';
+      const typeLabel = st.rated !== false ? 'Рейтинг' : 'Дружеская';
+
+      const li = document.createElement('li');
+      const left = document.createElement('span');
+      const link = document.createElement('span');
+      link.className = 'user-link';
+      link.textContent = doc.white;
+      link.onclick = () => openProfile(doc.white);
+      left.appendChild(link);
+      left.appendChild(document.createTextNode(` [${tcLabel}, ${typeLabel}]`));
+      li.appendChild(left);
+
+      const joinBtn = document.createElement('button');
+      joinBtn.className = 'classic-btn primary-btn';
+      joinBtn.style.width = 'auto';
+      joinBtn.textContent = 'Принять';
+      joinBtn.onclick = () => acceptInviteCode(code, doc.white, st.mode, st.rated);
+      li.appendChild(joinBtn);
+      invList.appendChild(li);
+
+      if (!onlineActive && !dismissedInviteCodes.has(code) && !activeInvitePopup) {
+        activeInvitePopup = { code, white: doc.white, mode: st.mode, rated: st.rated };
+        document.getElementById('invite-popup-text').textContent = `Игрок ${doc.white} вызывает вас на партию (${tcLabel}, ${typeLabel})!`;
+        document.getElementById('invite-popup-modal').classList.remove('hidden');
+        playGameSound('notify');
+      }
+    }
+  } catch {}
+}
+function appendChatMessage(sender, text) {
+  const box = document.getElementById('chat-messages');
+  const line = document.createElement('div');
+  const strong = document.createElement('strong');
+  strong.textContent = `${sender}: `;
+  line.appendChild(strong);
+  line.appendChild(document.createTextNode(text));
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendChatMessage(rawText) {
+  const text = String(rawText || '').trim().slice(0, 100);
+  if (!text || !onlineActive || !currentRoomCode || !myLogin) return;
+  const nextId = (myRoomState && myRoomState.chat_id ? myRoomState.chat_id : 0) + 1;
+  appendChatMessage(myLogin, text);
+  await updateMyRoomState({
+    chat_id: nextId,
+    chat_sender: myLogin,
+    chat_text: text
+  });
 }
 
 function replayMovesFromStrings(wMovesStr, bMovesStr) {
@@ -678,6 +965,8 @@ function replayMovesFromStrings(wMovesStr, bMovesStr) {
   }
   turn = 1;
   moveHistory = [];
+  boardSnapshots = [{ board: cloneBoardState(board), lastMoveCells: [] }];
+  viewStep = null;
   lastMoveCells = [];
   kingOnlyQuietMoves = 0;
   positionCounts = new Map();
@@ -693,6 +982,7 @@ function replayMovesFromStrings(wMovesStr, bMovesStr) {
     moveHistory.push(notation);
     lastMoveCells = [`${found.from[0]},${found.from[1]}`, `${found.to[0]},${found.to[1]}`];
     board = applyMove(board, found);
+    boardSnapshots.push({ board: cloneBoardState(board), lastMoveCells: lastMoveCells.slice() });
     turn = -turn;
     if (wasCapture || wasManMove || !hasOnlyKings(board)) kingOnlyQuietMoves = 0;
     else kingOnlyQuietMoves++;
@@ -735,6 +1025,7 @@ async function subscribeToRoom(roomCode, sideColor, isReconnect = false) {
   onlineColor = sideColor;
   if (!isReconnect) {
     lastProcessedMoveNum = 0;
+    lastProcessedChatId = 0;
     resultReported = false;
   }
   localStorage.setItem('checkers_active_room', JSON.stringify({ code: roomCode, color: sideColor }));
@@ -791,7 +1082,13 @@ async function handleOpponentRoomSnapshot(oppDoc, isReconnect = false) {
     document.getElementById('quick-match-btn').classList.remove('hidden');
     document.getElementById('cancel-queue-btn').classList.add('hidden');
     document.getElementById('room-info').classList.add('hidden');
-    document.getElementById('net-msg').textContent = `Партия: ${myLogin} против ${opponentName}`;
+    document.getElementById('rematch-btn').classList.add('hidden');
+    document.getElementById('chat-messages').innerHTML = '';
+    document.getElementById('chat-box').classList.remove('hidden');
+    const typeLabel = oppState.rated !== false ? 'Рейтинговая' : 'Товарищеская';
+    document.getElementById('net-msg').textContent = `Партия (${typeLabel}): ${myLogin} против ${opponentName}`;
+    playGameSound('notify');
+
     if (isReconnect) {
       let wDoc = null;
       let bDoc = null;
@@ -809,10 +1106,17 @@ async function handleOpponentRoomSnapshot(oppDoc, isReconnect = false) {
     return;
   }
 
+  if (oppState.chat_id > lastProcessedChatId && oppState.chat_text && oppState.chat_sender !== myLogin) {
+    lastProcessedChatId = oppState.chat_id;
+    appendChatMessage(oppState.chat_sender, oppState.chat_text);
+    playGameSound('notify');
+  }
+
   if (oppState.move_num > lastProcessedMoveNum && oppState.last_move) {
     lastProcessedMoveNum = oppState.move_num;
     const isOpponentMove = (onlineColor === 1 && turn === -1) || (onlineColor === -1 && turn === 1);
     if (isOpponentMove) {
+      viewStep = null;
       executeTurn(oppState.last_move, true);
     }
   }
@@ -853,6 +1157,7 @@ async function startQuickMatch() {
   document.getElementById('quick-match-btn').classList.add('hidden');
   document.getElementById('cancel-queue-btn').classList.remove('hidden');
   document.getElementById('room-info').classList.add('hidden');
+  document.getElementById('rematch-btn').classList.add('hidden');
   queueJoinedAt = Date.now();
 
   try {
@@ -882,7 +1187,7 @@ async function startQuickMatch() {
         if (!r.$id.endsWith('_W')) return false;
         if (r.black !== myLogin) return false;
         const s = getRoomState(r);
-        return s.status === 'playing' && s.updated_at >= queueJoinedAt - 2000;
+        return s.status === 'playing' && !s.invite && s.updated_at >= queueJoinedAt - 2000;
       });
 
       if (invitedDoc) {
@@ -890,12 +1195,17 @@ async function startQuickMatch() {
         await cancelSearchQueue();
         const bState = {
           mode: tc.raw,
+          rated: true,
+          invite: false,
           status: 'playing',
           winner: 0,
           reason: '',
           draw_offer: '',
           move_num: 0,
           last_move: null,
+          chat_id: 0,
+          chat_sender: '',
+          chat_text: '',
           updated_at: Date.now()
         };
         await databases.createDocument(DB_ID, COL_ROOMS, `${code}_B`, {
@@ -931,12 +1241,17 @@ async function startQuickMatch() {
         const code = Math.random().toString(36).substring(2, 7).toUpperCase();
         const wState = {
           mode: tc.raw,
+          rated: true,
+          invite: false,
           status: 'playing',
           winner: 0,
           reason: '',
           draw_offer: '',
           move_num: 0,
           last_move: null,
+          chat_id: 0,
+          chat_sender: '',
+          chat_text: '',
           updated_at: Date.now()
         };
         await databases.createDocument(DB_ID, COL_ROOMS, `${code}_W`, {
@@ -968,24 +1283,33 @@ async function joinRoomByCode(rawCode) {
 
   const wState = getRoomState(wDoc);
 
-  if (wDoc.white === myLogin || wDoc.black === myLogin) {
+  if (wDoc.white === myLogin) {
     document.getElementById('net-msg').textContent = 'Нельзя войти в собственную партию';
     return;
   }
-  if (wState.status !== 'waiting' || wDoc.black) {
+  if (wDoc.black && wDoc.black !== myLogin) {
     document.getElementById('net-msg').textContent = 'Стол уже занят';
+    return;
+  }
+  if (wState.status !== 'waiting') {
+    document.getElementById('net-msg').textContent = 'Партия уже началась';
     return;
   }
 
   await cancelSearchQueue();
   const bState = {
     mode: wState.mode,
+    rated: wState.rated !== false,
+    invite: Boolean(wState.invite),
     status: 'playing',
     winner: 0,
     reason: '',
     draw_offer: '',
     move_num: 0,
     last_move: null,
+    chat_id: 0,
+    chat_sender: '',
+    chat_text: '',
     updated_at: Date.now()
   };
   await databases.createDocument(DB_ID, COL_ROOMS, `${code}_B`, {
@@ -1016,6 +1340,8 @@ function initBoard() {
   gameOver = false;
   isAnimating = false;
   moveHistory = [];
+  boardSnapshots = [{ board: cloneBoardState(board), lastMoveCells: [] }];
+  viewStep = null;
   lastMoveCells = [];
   kingOnlyQuietMoves = 0;
   positionCounts = new Map();
@@ -1027,6 +1353,8 @@ function initBoard() {
     const tc = parseTimeControl();
     baseTimeSec = tc.baseSec;
     incTimeSec = tc.incSec;
+    document.getElementById('chat-box').classList.add('hidden');
+    document.getElementById('rematch-btn').classList.add('hidden');
   }
   whiteTime = baseTimeSec;
   blackTime = baseTimeSec;
@@ -1126,6 +1454,7 @@ function animateMoveSequence(move, pieceVal, callback) {
 function executeTurn(move, fromNetwork = false) {
   if (isAnimating) return;
   isAnimating = true;
+  viewStep = null;
 
   const notation = formatMoveNotation(move);
 
@@ -1139,6 +1468,7 @@ function executeTurn(move, fromNetwork = false) {
   }
 
   const movingPiece = board[move.from[0]][move.from[1]];
+  const wasKingAlready = isKing(movingPiece);
   selected = null;
 
   animateMoveSequence(move, movingPiece, async () => {
@@ -1156,10 +1486,16 @@ function executeTurn(move, fromNetwork = false) {
       `${move.to[0]},${move.to[1]}`
     ];
 
-    const wasManMove = !isKing(movingPiece);
+    const wasManMove = !wasKingAlready;
     const wasCapture = move.captured.length > 0;
 
     board = applyMove(board, move);
+    const becameKing = !wasKingAlready && isKing(board[move.to[0]][move.to[1]]);
+    if (becameKing) playGameSound('king');
+    else if (wasCapture) playGameSound('capture');
+    else playGameSound('move');
+
+    boardSnapshots.push({ board: cloneBoardState(board), lastMoveCells: lastMoveCells.slice() });
     turn = -turn;
     legalMoves = getAllLegalMoves(board, turn);
 
@@ -1234,18 +1570,40 @@ function executeTurn(move, fromNetwork = false) {
 
 function updateMoveLog() {
   const logEl = document.getElementById('move-log');
-  let html = '';
+  logEl.innerHTML = '';
   for (let i = 0; i < moveHistory.length; i += 2) {
     const num = Math.floor(i / 2) + 1;
-    const w = moveHistory[i] || '';
-    const b = moveHistory[i + 1] || '';
-    html += `<div>${num}. ${w} ${b}</div>`;
+    const row = document.createElement('div');
+    row.textContent = `${num}. `;
+
+    const wSpan = document.createElement('span');
+    wSpan.style.cursor = 'pointer';
+    wSpan.textContent = moveHistory[i] || '';
+    const wStep = i + 1;
+    wSpan.onclick = () => { viewStep = wStep === moveHistory.length ? null : wStep; render(); updateClockUI(); };
+    row.appendChild(wSpan);
+
+    if (moveHistory[i + 1]) {
+      row.appendChild(document.createTextNode(' '));
+      const bSpan = document.createElement('span');
+      bSpan.style.cursor = 'pointer';
+      bSpan.textContent = moveHistory[i + 1];
+      const bStep = i + 2;
+      bSpan.onclick = () => { viewStep = bStep === moveHistory.length ? null : bStep; render(); updateClockUI(); };
+      row.appendChild(bSpan);
+    }
+    logEl.appendChild(row);
   }
-  logEl.innerHTML = html;
   logEl.scrollTop = logEl.scrollHeight;
 }
 
 function handleCellClick(r, c) {
+  if (viewStep !== null) {
+    viewStep = null;
+    render();
+    updateClockUI();
+    return;
+  }
   if (gameOver || isAnimating) return;
   if (mode === 'bot' && turn !== playerColor) return;
   if (mode === 'online') {
@@ -1291,11 +1649,18 @@ function render() {
   boardEl.innerHTML = '';
   const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
-  const activeMoves = selected
+  const isViewingHistory = viewStep !== null && boardSnapshots[viewStep];
+  const displayBoard = isViewingHistory ? boardSnapshots[viewStep].board : board;
+  const displayLastMove = isViewingHistory ? boardSnapshots[viewStep].lastMoveCells : lastMoveCells;
+
+  const activeMoves = !isViewingHistory && selected
     ? legalMoves.filter(m => m.from[0] === selected[0] && m.from[1] === selected[1])
     : [];
-  const mustCapturePieces = showMustMoveHighlight
+  const mustCapturePieces = !isViewingHistory && showMustMoveHighlight
     ? legalMoves.filter(m => m.captured.length > 0).map(m => `${m.from[0]},${m.from[1]}`)
+    : [];
+  const movablePieces = !isViewingHistory && showMovableHighlight && !gameOver
+    ? legalMoves.map(m => `${m.from[0]},${m.from[1]}`)
     : [];
 
   for (let i = 0; i < 8; i++) {
@@ -1306,7 +1671,7 @@ function render() {
       const isDark = (r + c) % 2 === 1;
       cell.className = `cell ${isDark ? 'dark' : 'light'}`;
 
-      if (lastMoveCells.includes(`${r},${c}`)) {
+      if (displayLastMove.includes(`${r},${c}`)) {
         cell.classList.add('last-move');
       }
 
@@ -1323,10 +1688,14 @@ function render() {
         cell.appendChild(file);
       }
 
-      if (selected && selected[0] === r && selected[1] === c) {
-        cell.classList.add('selected');
-      } else if (mustCapturePieces.includes(`${r},${c}`) && !gameOver) {
-        cell.classList.add('must-move');
+      if (!isViewingHistory) {
+        if (selected && selected[0] === r && selected[1] === c) {
+          cell.classList.add('selected');
+        } else if (mustCapturePieces.includes(`${r},${c}`) && !gameOver) {
+          cell.classList.add('must-move');
+        } else if (movablePieces.includes(`${r},${c}`)) {
+          cell.classList.add('can-move');
+        }
       }
 
       const hintMove = activeMoves.find(m => m.to[0] === r && m.to[1] === c);
@@ -1334,7 +1703,7 @@ function render() {
         cell.classList.add(hintMove.captured.length > 0 ? 'hint-capture' : 'hint');
       }
 
-      const p = board[r][c];
+      const p = displayBoard[r][c];
       if (p !== EMPTY) {
         const pieceEl = document.createElement('div');
         pieceEl.className = `piece ${p > 0 ? 'white' : 'black'} ${isKing(p) ? 'king' : ''}`;
@@ -1394,6 +1763,19 @@ document.getElementById('must-highlight-btn').addEventListener('click', (e) => {
   localStorage.setItem('checkers_highlight', showMustMoveHighlight ? '1' : '0');
   e.target.textContent = showMustMoveHighlight ? 'Подсветка: Вкл' : 'Подсветка: Выкл';
   render();
+});
+
+document.getElementById('movable-highlight-btn').addEventListener('click', (e) => {
+  showMovableHighlight = !showMovableHighlight;
+  localStorage.setItem('checkers_movable', showMovableHighlight ? '1' : '0');
+  e.target.textContent = showMovableHighlight ? 'Доступные: Вкл' : 'Доступные: Выкл';
+  render();
+});
+
+document.getElementById('sound-toggle-btn').addEventListener('click', (e) => {
+  soundEnabled = !soundEnabled;
+  localStorage.setItem('checkers_sound', soundEnabled ? '1' : '0');
+  e.target.textContent = soundEnabled ? 'Звук: Вкл' : 'Звук: Выкл';
 });
 
 document.getElementById('logout-btn').addEventListener('click', () => {
@@ -1483,14 +1865,39 @@ document.getElementById('add-friend-btn').addEventListener('click', async () => 
   }
   const friendsArr = safeParseJson(myUserData.friends, []);
   if (!friendsArr.includes(target)) {
-    friendsArr.push(target);
-    const res = await callServer({ action: 'update_profile', login: myLogin, friends: friendsArr });
-    if (res.ok && res.user) {
-      myUserData = res.user;
-      refreshGlobalLists();
-    }
+    await toggleFriend(target);
   }
   document.getElementById('friend-input').value = '';
+});
+
+document.getElementById('profile-friend-toggle-btn').addEventListener('click', () => {
+  if (viewedProfileLogin) toggleFriend(viewedProfileLogin);
+});
+
+document.getElementById('profile-invite-game-btn').addEventListener('click', () => {
+  if (viewedProfileLogin) sendDirectInvite(viewedProfileLogin);
+});
+
+document.getElementById('accept-invite-popup-btn').addEventListener('click', () => {
+  if (activeInvitePopup) {
+    acceptInviteCode(activeInvitePopup.code, activeInvitePopup.white, activeInvitePopup.mode, activeInvitePopup.rated);
+  }
+});
+
+document.getElementById('decline-invite-popup-btn').addEventListener('click', () => {
+  if (activeInvitePopup) {
+    dismissedInviteCodes.add(activeInvitePopup.code);
+    activeInvitePopup = null;
+  }
+  document.getElementById('invite-popup-modal').classList.add('hidden');
+});
+
+document.getElementById('close-invite-popup-btn').addEventListener('click', () => {
+  if (activeInvitePopup) {
+    dismissedInviteCodes.add(activeInvitePopup.code);
+    activeInvitePopup = null;
+  }
+  document.getElementById('invite-popup-modal').classList.add('hidden');
 });
 
 document.getElementById('quick-match-btn').addEventListener('click', () => {
@@ -1509,15 +1916,21 @@ document.getElementById('create-room-btn').addEventListener('click', async () =>
   onlineActive = false;
 
   const tc = parseTimeControl();
+  const isRated = document.getElementById('room-rated-select').value === '1';
   const code = Math.random().toString(36).substring(2, 7).toUpperCase();
   const wState = {
     mode: tc.raw,
+    rated: isRated,
+    invite: false,
     status: 'waiting',
     winner: 0,
     reason: '',
     draw_offer: '',
     move_num: 0,
     last_move: null,
+    chat_id: 0,
+    chat_sender: '',
+    chat_text: '',
     updated_at: Date.now()
   };
 
@@ -1533,9 +1946,16 @@ document.getElementById('create-room-btn').addEventListener('click', async () =>
 
   document.getElementById('room-code').textContent = code;
   document.getElementById('room-info').classList.remove('hidden');
-  document.getElementById('net-msg').textContent = 'Ожидание соперника...';
+  document.getElementById('rematch-btn').classList.add('hidden');
+  document.getElementById('net-msg').textContent = `Ожидание соперника (${isRated ? 'Рейтинговая' : 'Товарищеская'})...`;
   await subscribeToRoom(code, 1);
   updateStatus();
+});
+
+document.getElementById('rematch-btn').addEventListener('click', () => {
+  if (opponentName) {
+    sendDirectInvite(opponentName);
+  }
 });
 
 document.getElementById('copy-link-btn').addEventListener('click', () => {
@@ -1547,6 +1967,54 @@ document.getElementById('copy-link-btn').addEventListener('click', () => {
 
 document.getElementById('join-room-btn').addEventListener('click', () => {
   joinRoomByCode(document.getElementById('join-code-input').value);
+});
+
+document.getElementById('chat-send-btn').addEventListener('click', () => {
+  const inp = document.getElementById('chat-input');
+  sendChatMessage(inp.value);
+  inp.value = '';
+});
+
+document.getElementById('chat-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    sendChatMessage(e.target.value);
+    e.target.value = '';
+  }
+});
+
+document.querySelectorAll('.quick-phrase-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    sendChatMessage(btn.dataset.phrase);
+  });
+});
+
+document.getElementById('hist-start-btn').addEventListener('click', () => {
+  if (boardSnapshots.length <= 1) return;
+  viewStep = 0;
+  render();
+  updateClockUI();
+});
+
+document.getElementById('hist-prev-btn').addEventListener('click', () => {
+  if (boardSnapshots.length <= 1) return;
+  const cur = viewStep === null ? boardSnapshots.length - 1 : viewStep;
+  viewStep = Math.max(0, cur - 1);
+  render();
+  updateClockUI();
+});
+
+document.getElementById('hist-next-btn').addEventListener('click', () => {
+  if (viewStep === null) return;
+  const next = viewStep + 1;
+  viewStep = next >= boardSnapshots.length - 1 ? null : next;
+  render();
+  updateClockUI();
+});
+
+document.getElementById('hist-end-btn').addEventListener('click', () => {
+  viewStep = null;
+  render();
+  updateClockUI();
 });
 
 document.getElementById('time-control').addEventListener('change', () => {
@@ -1666,14 +2134,18 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
 setInterval(async () => {
   if (myLogin) {
     await callServer({ action: 'update_profile', login: myLogin, ping: true });
+    await checkIncomingInvites();
   }
   refreshGlobalLists();
-}, 20000);
+}, 15000);
 
 (async () => {
   await applySavedSettings();
   initBoard();
   await refreshGlobalLists();
+  if (myLogin) {
+    await checkIncomingInvites();
+  }
 
   if (myLogin) {
     const savedRoom = safeParseJson(localStorage.getItem('checkers_active_room'), null);
