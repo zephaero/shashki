@@ -43,6 +43,7 @@ let onlineActive = false;
 let currentRoomCode = null;
 let myRoomState = null;
 let roomUnsubscribe = null;
+let roomPollTimer = null;
 let queueTimer = null;
 let queueJoinedAt = 0;
 let lastProcessedMoveNum = 0;
@@ -356,6 +357,7 @@ function finishLocalGame(winnerColor, reasonText) {
 }
 
 async function finishOnlineGame(winnerColor, reasonText) {
+  localStorage.removeItem('checkers_active_room');
   if (resultReported) return;
   resultReported = true;
   gameOver = true;
@@ -426,6 +428,7 @@ async function completeAuth(userDoc, uid) {
 }
 
 async function logoutCleanup(msgText) {
+  localStorage.removeItem('checkers_active_room');
   await cancelSearchQueue();
   leaveRoomSubscription();
   if (myLogin) {
@@ -659,10 +662,56 @@ async function refreshGlobalLists() {
   }
 }
 
+function replayMovesFromStrings(wMovesStr, bMovesStr) {
+  const wList = (wMovesStr || '').trim().split(/\s+/).filter(Boolean);
+  const bList = (bMovesStr || '').trim().split(/\s+/).filter(Boolean);
+  const fullList = wList.length >= bList.length ? wList : bList;
+
+  board = Array.from({ length: 8 }, () => Array(8).fill(EMPTY));
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      if ((r + c) % 2 === 1) {
+        if (r < 3) board[r][c] = B_MAN;
+        else if (r > 4) board[r][c] = W_MAN;
+      }
+    }
+  }
+  turn = 1;
+  moveHistory = [];
+  lastMoveCells = [];
+  kingOnlyQuietMoves = 0;
+  positionCounts = new Map();
+  positionCounts.set(getPositionKey(board, turn), 1);
+
+  for (const notation of fullList) {
+    const moves = getAllLegalMoves(board, turn);
+    const found = moves.find(m => formatMoveNotation(m) === notation);
+    if (!found) break;
+    const movingPiece = board[found.from[0]][found.from[1]];
+    const wasManMove = !isKing(movingPiece);
+    const wasCapture = found.captured.length > 0;
+    moveHistory.push(notation);
+    lastMoveCells = [`${found.from[0]},${found.from[1]}`, `${found.to[0]},${found.to[1]}`];
+    board = applyMove(board, found);
+    turn = -turn;
+    if (wasCapture || wasManMove || !hasOnlyKings(board)) kingOnlyQuietMoves = 0;
+    else kingOnlyQuietMoves++;
+    const pk = getPositionKey(board, turn);
+    positionCounts.set(pk, (positionCounts.get(pk) || 0) + 1);
+  }
+  legalMoves = getAllLegalMoves(board, turn);
+  lastProcessedMoveNum = moveHistory.length;
+  updateMoveLog();
+}
+
 function leaveRoomSubscription() {
   if (roomUnsubscribe) {
     roomUnsubscribe();
     roomUnsubscribe = null;
+  }
+  if (roomPollTimer) {
+    clearInterval(roomPollTimer);
+    roomPollTimer = null;
   }
 }
 
@@ -680,35 +729,43 @@ async function cancelSearchQueue() {
   document.getElementById('cancel-queue-btn').classList.add('hidden');
 }
 
-async function subscribeToRoom(roomCode, sideColor) {
+async function subscribeToRoom(roomCode, sideColor, isReconnect = false) {
   leaveRoomSubscription();
   currentRoomCode = roomCode;
   onlineColor = sideColor;
-  lastProcessedMoveNum = 0;
-  resultReported = false;
+  if (!isReconnect) {
+    lastProcessedMoveNum = 0;
+    resultReported = false;
+  }
+  localStorage.setItem('checkers_active_room', JSON.stringify({ code: roomCode, color: sideColor }));
 
   const wDocId = `${roomCode}_W`;
   const bDocId = `${roomCode}_B`;
   const oppDocId = sideColor === 1 ? bDocId : wDocId;
 
-  try {
-    const myDoc = await databases.getDocument(DB_ID, COL_ROOMS, sideColor === 1 ? wDocId : bDocId);
-    myRoomState = getRoomState(myDoc);
-  } catch {}
+  const syncOnce = async () => {
+    try {
+      const myDoc = await databases.getDocument(DB_ID, COL_ROOMS, sideColor === 1 ? wDocId : bDocId);
+      myRoomState = getRoomState(myDoc);
+    } catch {}
+    try {
+      const oppDoc = await databases.getDocument(DB_ID, COL_ROOMS, oppDocId);
+      await handleOpponentRoomSnapshot(oppDoc, isReconnect);
+    } catch {}
+  };
 
-  try {
-    const oppDoc = await databases.getDocument(DB_ID, COL_ROOMS, oppDocId);
-    await handleOpponentRoomSnapshot(oppDoc);
-  } catch {}
+  await syncOnce();
 
-  roomUnsubscribe = awClient.subscribe(`databases.${DB_ID}.collections.${COL_ROOMS}.documents.${oppDocId}`, async (response) => {
-    if (response.payload) {
-      await handleOpponentRoomSnapshot(response.payload);
+  roomUnsubscribe = awClient.subscribe(`databases.${DB_ID}.collections.${COL_ROOMS}.documents`, async (response) => {
+    if (response.payload && response.payload.$id === oppDocId) {
+      await handleOpponentRoomSnapshot(response.payload, false);
     }
   });
+
+  roomPollTimer = setInterval(syncOnce, 2000);
 }
 
-async function handleOpponentRoomSnapshot(oppDoc) {
+async function handleOpponentRoomSnapshot(oppDoc, isReconnect = false) {
   const oppState = getRoomState(oppDoc);
 
   if (oppState.status === 'playing' && !onlineActive && oppDoc.white && oppDoc.black) {
@@ -735,7 +792,20 @@ async function handleOpponentRoomSnapshot(oppDoc) {
     document.getElementById('cancel-queue-btn').classList.add('hidden');
     document.getElementById('room-info').classList.add('hidden');
     document.getElementById('net-msg').textContent = `Партия: ${myLogin} против ${opponentName}`;
-    initBoard();
+    if (isReconnect) {
+      let wDoc = null;
+      let bDoc = null;
+      try { wDoc = await databases.getDocument(DB_ID, COL_ROOMS, `${currentRoomCode}_W`); } catch {}
+      try { bDoc = await databases.getDocument(DB_ID, COL_ROOMS, `${currentRoomCode}_B`); } catch {}
+      replayMovesFromStrings(wDoc ? wDoc.moves : '', bDoc ? bDoc.moves : '');
+      whiteTime = baseTimeSec;
+      blackTime = baseTimeSec;
+      updateStatus();
+      render();
+      startClock();
+    } else {
+      initBoard();
+    }
     return;
   }
 
@@ -1604,6 +1674,27 @@ setInterval(async () => {
   await applySavedSettings();
   initBoard();
   await refreshGlobalLists();
+
+  if (myLogin) {
+    const savedRoom = safeParseJson(localStorage.getItem('checkers_active_room'), null);
+    if (savedRoom && savedRoom.code) {
+      try {
+        const wCheck = await databases.getDocument(DB_ID, COL_ROOMS, `${savedRoom.code}_W`);
+        const wSt = getRoomState(wCheck);
+        if (wSt.status !== 'finished') {
+          switchMode('online', false);
+          if (wSt.status === 'waiting' && savedRoom.color === 1) {
+            document.getElementById('room-code').textContent = savedRoom.code;
+            document.getElementById('room-info').classList.remove('hidden');
+            document.getElementById('net-msg').textContent = 'Ожидание соперника...';
+          }
+          await subscribeToRoom(savedRoom.code, savedRoom.color, true);
+          return;
+        }
+      } catch {}
+      localStorage.removeItem('checkers_active_room');
+    }
+  }
 
   const urlParams = new URLSearchParams(location.search);
   const inviteRoom = urlParams.get('room');
