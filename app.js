@@ -1,4 +1,4 @@
-const APPWRITE_ENDPOINT = 'https://appwrite.io';
+const APPWRITE_ENDPOINT = 'https://fra.cloud.appwrite.io/v1';
 const APPWRITE_PROJECT_ID = '6b26c064001b5d7e40ed';
 const DB_ID = '6b26c24f0026608e135c';
 const COL_USERS = '6b26c26400370f22402c';
