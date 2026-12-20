@@ -1361,3 +1361,47 @@ body.zen-mode .board {
         padding: 6px 8px;
     }
 }
+.series-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.series-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    max-width: 100%;
+}
+
+.series-actions .mini-btn {
+    white-space: normal;
+    line-height: 1.2;
+}
+
+#settings-modal .setting-row .classic-btn {
+    width: 185px !important;
+    min-width: 185px;
+    box-sizing: border-box;
+    text-align: center;
+}
+
+body.zen-mode .board-panel .panel-footer {
+    display: flex !important;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+@media (max-width: 600px) {
+    .series-bar {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .series-actions {
+        width: 100%;
+    }
+    .series-actions .mini-btn {
+        flex: 1 1 auto;
+    }
+}
