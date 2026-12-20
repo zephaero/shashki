@@ -368,76 +368,76 @@
                             <div class="elo-card">Блиц: <strong id="elo-blitz-val">1200</strong></div>
                             <div class="elo-card">Рапид: <strong id="elo-rapid-val">1200</strong></div>
                         </div>
-                        <div class="profile-stats" id="profile-stats"></div>
+                        <div class="profile-stats" id="profile-stats">Партий: 0 | Побед: 0 | Поражений: 0</div>
+                        <div id="profile-bio-view" class="profile-bio"></div>
                     </div>
                 </div>
-
-                <div class="profile-bio-box" id="profile-bio-view"></div>
 
                 <div id="profile-social-actions" class="btn-row hidden">
                     <button id="profile-friend-toggle-btn" class="classic-btn">Добавить в друзья</button>
-                    <button id="profile-invite-btn" class="classic-btn primary-btn">Пригласить в игру</button>
+                    <button id="profile-invite-game-btn" class="classic-btn primary-btn" style="width:auto;">Пригласить на рейтинг</button>
                 </div>
 
-                <div id="profile-edit-box" class="stack-box hidden">
+                <div id="profile-edit-box" class="profile-edit hidden">
                     <div class="divider"></div>
-                    <label>Отображаемый ник (до 16 символов):</label>
-                    <input type="text" id="profile-display-name-input" class="classic-input" maxlength="16" placeholder="Ник в партиях">
-                    <label>Описание профиля (до 160 символов):</label>
-                    <textarea id="profile-bio-input" class="classic-input" rows="2" maxlength="160" placeholder="Расскажите о себе..."></textarea>
+                    <label>Аватарка 1:1 (автообрезка по центру):</label>
                     <div class="btn-row">
-                        <label class="classic-btn file-label">
-                            Загрузить аватар (1:1)
-                            <input type="file" id="avatar-file-input" accept="image/*" hidden>
-                        </label>
-                        <button id="remove-avatar-btn" class="classic-btn">Удалить фото</button>
+                        <input type="file" id="avatar-file-input" accept="image/*" class="classic-input">
+                        <button id="remove-avatar-btn" class="classic-btn">Удалить</button>
                     </div>
-                    <button id="save-profile-btn" class="classic-btn primary-btn">Сохранить профиль</button>
+                    <label>Отображаемый ник (до 16 символов):</label>
+                    <input type="text" id="profile-display-name-input" class="classic-input" maxlength="16" placeholder="Оставьте пустым для использования логина">
+                    <label>О себе:</label>
+                    <textarea id="profile-bio-input" class="classic-input bio-textarea" maxlength="240" placeholder="Напишите пару слов о себе..."></textarea>
+                    <div class="btn-row">
+                        <button id="save-profile-btn" class="classic-btn primary-btn">Сохранить профиль</button>
+                    </div>
                     <div id="profile-save-msg" class="msg-line"></div>
                 </div>
 
                 <div class="divider"></div>
-                <div class="setting-section-title">Последние рейтинговые партии</div>
-                <div id="profile-history" class="history-box"></div>
-            </div>
-        </div>
-    </div>
-
-    <div id="share-modal" class="modal-backdrop hidden">
-        <div class="modal-window">
-            <div class="panel-header modal-top">
-                <span>Поделиться результатом партии</span>
-                <button id="close-share-btn" class="modal-close">×</button>
-            </div>
-            <div class="modal-body">
-                <div class="btn-row">
-                    <button id="share-fmt-square" class="classic-btn primary-btn">Квадрат 1:1</button>
-                    <button id="share-fmt-story" class="classic-btn">Сторис 9:16</button>
-                </div>
-                <div class="share-preview-wrap">
-                    <img id="share-preview-img" src="" alt="Итог партии">
-                </div>
-                <div class="btn-row">
-                    <button id="share-download-btn" class="classic-btn primary-btn">Скачать PNG</button>
-                    <button id="share-copy-text-btn" class="classic-btn">Скопировать вызов</button>
-                    <button id="share-native-btn" class="classic-btn">Поделиться</button>
-                </div>
-                <div id="share-msg" class="msg-line"></div>
+                <div class="history-title">История последних партий</div>
+                <div id="profile-history" class="profile-history"></div>
             </div>
         </div>
     </div>
 
     <div id="invite-popup-modal" class="modal-backdrop hidden">
-        <div class="modal-window" style="max-width: 380px;">
+        <div class="modal-window" style="max-width: 360px;">
             <div class="panel-header modal-top">
-                <span>Вызов на рейтинговую игру</span>
+                <span>Входящий вызов на игру</span>
+                <button id="close-invite-popup-btn" class="modal-close">×</button>
             </div>
             <div class="modal-body">
-                <div id="invite-popup-text" class="info-text"></div>
-                <div class="btn-row" style="margin-top: 10px;">
+                <div id="invite-popup-text" class="info-text">Игрок приглашает вас в партию</div>
+                <div class="btn-row">
                     <button id="accept-invite-popup-btn" class="classic-btn primary-btn">Принять вызов</button>
                     <button id="decline-invite-popup-btn" class="classic-btn danger-btn">Отклонить</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="share-modal" class="modal-backdrop hidden">
+        <div class="modal-window" style="max-width: 440px;">
+            <div class="panel-header modal-top">
+                <span>Поделиться результатом</span>
+                <button id="close-share-btn" class="modal-close">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="btn-row">
+                    <button id="share-fmt-square" class="classic-btn primary-btn">Квадрат 1:1 (Чаты / Посты)</button>
+                    <button id="share-fmt-story" class="classic-btn">Вертикальный 9:16 (Сторис)</button>
+                </div>
+                <div class="share-preview-wrap">
+                    <img id="share-preview-img" src="" alt="Итог партии">
+                </div>
+                <div class="btn-row">
+                    <button id="share-native-btn" class="classic-btn primary-btn">Отправить / Поделиться</button>
+                    <button id="share-download-btn" class="classic-btn">Скачать PNG</button>
+                    <button id="share-copy-text-btn" class="classic-btn">Копия ссылки-вызова</button>
+                </div>
+                <div id="share-msg" class="msg-line"></div>
             </div>
         </div>
     </div>
