@@ -817,8 +817,8 @@ async function createP2PRoom() {
     try {
         p2pPc = new RTCPeerConnection({
             iceServers: [
-                { urls: 'stun:google.com' },
-                { urls: 'stun:google.com' }
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' }
             ]
         });
 
@@ -949,8 +949,8 @@ async function joinP2PRoom(rawCode) {
 
         p2pPc = new RTCPeerConnection({
             iceServers: [
-                { urls: 'stun:google.com' },
-                { urls: 'stun:google.com' }
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' }
             ]
         });
 
