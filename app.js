@@ -3319,19 +3319,24 @@ document.getElementById('bot-depth').addEventListener('change', () => {
     }
 });
 
-document.getElementById('new-game-btn').addEventListener('click', () => {
+function onId(id, event, handler) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(event, handler);
+}
+
+onId('restart-btn', 'click', () => {
     if (mode === 'online' && (onlineActive || p2pActive)) return;
     resetSeriesState();
     initBoard();
 });
 
-document.getElementById('flip-btn').addEventListener('click', () => {
+onId('flip-btn', 'click', () => {
     flipped = !flipped;
     updateClockUI();
     render();
 });
 
-document.getElementById('draw-btn').addEventListener('click', async () => {
+onId('draw-btn', 'click', async () => {
     if (gameOver) return;
     if (mode === 'online') {
         if (onlineActive && currentRoomCode) {
@@ -3348,7 +3353,7 @@ document.getElementById('draw-btn').addEventListener('click', async () => {
     }
 });
 
-document.getElementById('resign-btn').addEventListener('click', async () => {
+onId('resign-btn', 'click', async () => {
     if (gameOver) return;
     if (mode === 'online') {
         if (onlineActive && currentRoomCode) {
@@ -3371,13 +3376,13 @@ document.getElementById('resign-btn').addEventListener('click', async () => {
     finishLocalGame(-loser, 'Сдача партии');
 });
 
-document.getElementById('rematch-btn').addEventListener('click', () => {
+onId('rematch-btn', 'click', () => {
     if (opponentName) {
         sendDirectInvite(opponentName);
     }
 });
 
-document.getElementById('hist-first-btn').addEventListener('click', () => {
+onId('hist-start-btn', 'click', () => {
     if (moveHistory.length === 0) return;
     viewStep = 0;
     updateMoveLog();
@@ -3385,7 +3390,7 @@ document.getElementById('hist-first-btn').addEventListener('click', () => {
     updateClockUI();
 });
 
-document.getElementById('hist-prev-btn').addEventListener('click', () => {
+onId('hist-prev-btn', 'click', () => {
     if (moveHistory.length === 0) return;
     const cur = viewStep === null ? moveHistory.length : viewStep;
     viewStep = Math.max(0, cur - 1);
@@ -3394,7 +3399,7 @@ document.getElementById('hist-prev-btn').addEventListener('click', () => {
     updateClockUI();
 });
 
-document.getElementById('hist-next-btn').addEventListener('click', () => {
+onId('hist-next-btn', 'click', () => {
     if (viewStep === null) return;
     const next = viewStep + 1;
     viewStep = next >= moveHistory.length ? null : next;
@@ -3403,7 +3408,7 @@ document.getElementById('hist-next-btn').addEventListener('click', () => {
     updateClockUI();
 });
 
-document.getElementById('hist-last-btn').addEventListener('click', () => {
+onId('hist-end-btn', 'click', () => {
     if (viewStep === null) return;
     viewStep = null;
     updateMoveLog();
@@ -3411,7 +3416,7 @@ document.getElementById('hist-last-btn').addEventListener('click', () => {
     updateClockUI();
 });
 
-document.getElementById('copy-log-btn').addEventListener('click', () => {
+onId('copy-moves-btn', 'click', () => {
     const lines = [];
     for (let i = 0; i < moveHistory.length; i += 2) {
         const num = Math.floor(i / 2) + 1;
@@ -3422,13 +3427,13 @@ document.getElementById('copy-log-btn').addEventListener('click', () => {
     navigator.clipboard.writeText(lines.join('\n'));
 });
 
-document.getElementById('chat-send-btn').addEventListener('click', () => {
+onId('chat-send-btn', 'click', () => {
     const inp = document.getElementById('chat-input');
     sendChatMessage(inp.value);
     inp.value = '';
 });
 
-document.getElementById('chat-input').addEventListener('keydown', (e) => {
+onId('chat-input', 'keydown', (e) => {
     if (e.key === 'Enter') {
         sendChatMessage(e.target.value);
         e.target.value = '';
@@ -3437,11 +3442,11 @@ document.getElementById('chat-input').addEventListener('keydown', (e) => {
 
 document.querySelectorAll('.quick-phrase-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-        sendChatMessage(btn.textContent);
+        sendChatMessage(btn.dataset.phrase || btn.textContent);
     });
 });
 
-document.getElementById('login-btn').addEventListener('click', async () => {
+onId('login-btn', 'click', async () => {
     const login = document.getElementById('auth-login').value.trim().toLowerCase();
     const pass = document.getElementById('auth-pass').value;
     const msg = document.getElementById('auth-msg');
@@ -3470,7 +3475,7 @@ document.getElementById('login-btn').addEventListener('click', async () => {
     }
 });
 
-document.getElementById('register-btn').addEventListener('click', async () => {
+onId('reg-btn', 'click', async () => {
     const login = document.getElementById('auth-login').value.trim().toLowerCase();
     const pass = document.getElementById('auth-pass').value;
     const msg = document.getElementById('auth-msg');
@@ -3500,36 +3505,82 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     }
 });
 
-document.getElementById('quick-match-btn').addEventListener('click', () => {
+onId('quick-match-btn', 'click', () => {
     startQuickMatch();
 });
 
-document.getElementById('cancel-queue-btn').addEventListener('click', () => {
+onId('cancel-queue-btn', 'click', () => {
     cancelSearchQueue();
     document.getElementById('net-msg').textContent = 'Поиск отменён';
 });
 
-document.getElementById('join-room-btn').addEventListener('click', () => {
+onId('create-room-btn', 'click', async () => {
+    if (!myLogin || !myUserId) return;
+    await cancelSearchQueue();
+    cleanupP2P(true);
+    leaveRoomSubscription();
+    onlineActive = false;
+
+    const tc = parseTimeControl();
+    const sf = parseSeriesFormat();
+    const code = Math.random().toString(36).substring(2, 7).toUpperCase();
+    const wState = {
+        mode: tc.raw,
+        rated: true,
+        invite: false,
+        bo: sf.targetWins,
+        boRaw: sf.raw,
+        status: 'waiting',
+        winner: 0,
+        reason: '',
+        draw_offer: '',
+        move_num: 0,
+        last_move: null,
+        chat_id: 0,
+        chat_sender: '',
+        chat_text: '',
+        updated_at: Date.now()
+    };
+
+    await databases.createDocument(DB_ID, COL_ROOMS, `${code}_W`, {
+        white: myLogin,
+        black: '',
+        state: JSON.stringify(wState),
+        moves: ''
+    }, [
+        Permission.read(Role.users()),
+        Permission.update(Role.user(myUserId))
+    ]);
+
+    resetSeriesState(sf.targetWins, sf.maxGames);
+    document.getElementById('room-code').textContent = code;
+    document.getElementById('room-info').classList.remove('hidden');
+    document.getElementById('net-msg').textContent = 'Рейтинговый стол создан! Передайте код или ссылку сопернику.';
+    await subscribeToRoom(code, 1);
+    updateStatus();
+});
+
+onId('join-room-btn', 'click', () => {
     joinRoomByCode(document.getElementById('join-code-input').value);
 });
 
-document.getElementById('copy-code-btn').addEventListener('click', () => {
+onId('copy-link-btn', 'click', () => {
     const code = document.getElementById('room-code').textContent;
     if (!code) return;
     navigator.clipboard.writeText(`${location.origin}${location.pathname}?room=${code}`);
     document.getElementById('net-msg').textContent = 'Ссылка на стол скопирована';
 });
 
-document.getElementById('my-profile-btn').addEventListener('click', () => {
+onId('my-profile-btn', 'click', () => {
     if (myLogin) openProfile(myLogin);
 });
 
-document.getElementById('search-profile-btn').addEventListener('click', () => {
+onId('search-profile-btn', 'click', () => {
     const q = document.getElementById('search-profile-input').value.trim().toLowerCase();
     if (q) openProfile(q);
 });
 
-document.getElementById('add-friend-btn').addEventListener('click', async () => {
+onId('add-friend-btn', 'click', async () => {
     const inp = document.getElementById('friend-input');
     const target = inp.value.trim().toLowerCase();
     if (!target || !myLogin) return;
@@ -3542,25 +3593,25 @@ document.getElementById('add-friend-btn').addEventListener('click', async () => 
     inp.value = '';
 });
 
-document.getElementById('close-profile-btn').addEventListener('click', () => {
+onId('close-profile-btn', 'click', () => {
     document.getElementById('profile-modal').classList.add('hidden');
 });
 
-document.getElementById('profile-modal').addEventListener('click', (e) => {
+onId('profile-modal', 'click', (e) => {
     if (e.target.id === 'profile-modal') {
         document.getElementById('profile-modal').classList.add('hidden');
     }
 });
 
-document.getElementById('profile-friend-toggle-btn').addEventListener('click', () => {
+onId('profile-friend-toggle-btn', 'click', () => {
     if (viewedProfileLogin) toggleFriend(viewedProfileLogin);
 });
 
-document.getElementById('profile-invite-btn').addEventListener('click', () => {
+onId('profile-invite-game-btn', 'click', () => {
     if (viewedProfileLogin) sendDirectInvite(viewedProfileLogin);
 });
 
-document.getElementById('avatar-file-input').addEventListener('change', (e) => {
+onId('avatar-file-input', 'change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
     cropImageToSquare(file, (dataUrl) => {
@@ -3572,7 +3623,7 @@ document.getElementById('avatar-file-input').addEventListener('change', (e) => {
     });
 });
 
-document.getElementById('remove-avatar-btn').addEventListener('click', () => {
+onId('remove-avatar-btn', 'click', () => {
     pendingAvatarData = '';
     const img = document.getElementById('profile-avatar-img');
     img.src = '';
@@ -3580,7 +3631,7 @@ document.getElementById('remove-avatar-btn').addEventListener('click', () => {
     document.getElementById('profile-avatar-placeholder').classList.remove('hidden');
 });
 
-document.getElementById('save-profile-btn').addEventListener('click', async () => {
+onId('save-profile-btn', 'click', async () => {
     if (!myLogin) return;
     const msg = document.getElementById('profile-save-msg');
     msg.textContent = 'Сохранение...';
@@ -3602,19 +3653,22 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     }
 });
 
-document.getElementById('accept-invite-popup-btn').addEventListener('click', () => {
+onId('accept-invite-popup-btn', 'click', () => {
     if (!activeInvitePopup) return;
     const p = activeInvitePopup;
     acceptInviteCode(p.code, p.white, p.mode, p.rated, p.bo);
 });
 
-document.getElementById('decline-invite-popup-btn').addEventListener('click', () => {
+const closeInvitePopup = () => {
     if (activeInvitePopup) {
         dismissedInviteCodes.add(activeInvitePopup.code);
         activeInvitePopup = null;
     }
     document.getElementById('invite-popup-modal').classList.add('hidden');
-});
+};
+
+onId('decline-invite-popup-btn', 'click', closeInvitePopup);
+onId('close-invite-popup-btn', 'click', closeInvitePopup);
 
 setInterval(() => {
     refreshGlobalLists();
