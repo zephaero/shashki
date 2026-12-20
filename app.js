@@ -346,17 +346,11 @@ function getSeriesPlayerNames() {
             ? { nameA: myShownName === 'Гость' ? 'Хост' : myShownName, nameB: opponentName || 'Соперник (P2P)' }
             : { nameA: opponentName || 'Хост (P2P)', nameB: myShownName === 'Гость' ? 'Гость' : myShownName };
     }
-    if (mode === 'online' && onlineActive) {
-        const isFirstWhite = (seriesGameNum % 2 === 1) ? (onlineColor === 1) : (onlineColor === -1);
-        return isFirstWhite
-            ? { nameA: myShownName, nameB: opponentName || 'Соперник' }
-            : { nameA: opponentName || 'Соперник', nameB: myShownName };
-    }
     return { nameA: 'Игрок 1', nameB: 'Игрок 2' };
 }
 
 function updateSeriesUI() {
-    const isSeries = seriesTargetWins > 1 || seriesMaxGames > 1;
+    const isSeries = (seriesTargetWins > 1 || seriesMaxGames > 1) && !(mode === 'online' && onlineActive);
     const pauseWrap = document.getElementById('series-pause-wrap');
     if (pauseWrap) {
         pauseWrap.classList.toggle('hidden', !isSeries);
@@ -401,7 +395,10 @@ function clearSeriesTimers() {
 
 function resetSeriesState(newTargetWins = null, newMaxGames = null) {
     clearSeriesTimers();
-    if (newTargetWins !== null) {
+    if (mode === 'online' && onlineActive) {
+        seriesTargetWins = 1;
+        seriesMaxGames = 1;
+    } else if (newTargetWins !== null) {
         seriesTargetWins = newTargetWins;
         seriesMaxGames = newMaxGames !== null ? newMaxGames : (newTargetWins * 2 - 1);
     } else {
@@ -429,6 +426,7 @@ function resetSeriesState(newTargetWins = null, newMaxGames = null) {
 }
 function startNextSeriesGame() {
     clearSeriesTimers();
+    if (mode === 'online' && onlineActive) return;
     seriesGameNum++;
     seriesSideA = -seriesSideA;
 
@@ -446,13 +444,6 @@ function startNextSeriesGame() {
         flipped = p2pColor === -1;
         updateSeriesUI();
         initBoard();
-    } else if (mode === 'online' && onlineActive) {
-        onlineColor = -onlineColor;
-        flipped = onlineColor === -1;
-        resultReported = false;
-        lastProcessedMoveNum = 0;
-        updateSeriesUI();
-        initBoard();
     }
 }
 
@@ -460,41 +451,42 @@ function triggerSeriesNextGame() {
     clearSeriesTimers();
     if (mode === 'online' && p2pActive) {
         sendP2PMessage({ type: 'next_game' });
-    } else if (mode === 'online' && onlineActive && currentRoomCode) {
-        const nextCode = Math.random().toString(36).substring(2, 7).toUpperCase();
-        sendP2POrServerNextSeries(nextCode);
     }
     startNextSeriesGame();
 }
 
 function processSeriesAfterGame(winnerColor, reasonText) {
-    const isSeries = seriesTargetWins > 1 || seriesMaxGames > 1;
+    const isSeries = (seriesTargetWins > 1 || seriesMaxGames > 1) && !(mode === 'online' && onlineActive);
     if (isSeries) {
-        if (winnerColor !== 0) {
-            if (winnerColor === seriesSideA) seriesScoreA++;
-            else seriesScoreB++;
+        if (winnerColor === 0) {
+            seriesScoreA += 0.5;
+            seriesScoreB += 0.5;
+        } else if (winnerColor === seriesSideA) {
+            seriesScoreA += 1;
+        } else {
+            seriesScoreB += 1;
         }
         updateSeriesUI();
     }
 
     const { nameA, nameB } = getSeriesPlayerNames();
-    const decisivePlayed = seriesScoreA + seriesScoreB;
+    const gamesPlayedInSeries = seriesGameNum;
     const seriesFinished = !isSeries
         || seriesScoreA >= seriesTargetWins
         || seriesScoreB >= seriesTargetWins
-        || decisivePlayed >= seriesMaxGames;
+        || gamesPlayedInSeries >= seriesMaxGames;
 
     lastMatchSummary = {
         mode,
         reason: reasonText,
         winnerColor,
-        seriesTargetWins,
-        seriesMaxGames,
+        seriesTargetWins: isSeries ? seriesTargetWins : 1,
+        seriesMaxGames: isSeries ? seriesMaxGames : 1,
         seriesScoreA,
         seriesScoreB,
         seriesFinished,
-        nameA,
-        nameB,
+        nameA: (mode === 'online' && onlineActive) ? getDisplayName() : nameA,
+        nameB: (mode === 'online' && onlineActive) ? (opponentName || 'Соперник') : nameB,
         movesCount: Math.ceil(moveHistory.length / 2),
         board: cloneBoardState(board),
         flipped
@@ -522,7 +514,7 @@ function processSeriesAfterGame(winnerColor, reasonText) {
     if (startBtn) {
         startBtn.classList.remove('hidden');
         startBtn.disabled = false;
-        startBtn.textContent = (mode === 'online' && (p2pActive || onlineActive)) ? 'Предложить начать сейчас' : 'Начать сейчас';
+        startBtn.textContent = (mode === 'online' && p2pActive) ? 'Предложить начать сейчас' : 'Начать сейчас';
     }
 
     let secLeft = seriesPauseSec || 3;
@@ -539,30 +531,8 @@ function processSeriesAfterGame(winnerColor, reasonText) {
         }
     }, 1000);
 
-    if (mode !== 'online' || p2pIsHost || onlineColor === 1) {
+    if (mode !== 'online' || p2pIsHost) {
         seriesNextTimer = setTimeout(triggerSeriesNextGame, secLeft * 1000);
-    }
-}
-
-async function sendP2POrServerNextSeries(nextCode) {
-    if (!myLogin || !myUserId || !opponentName) return;
-    const tc = parseTimeControl();
-    const nextColor = -onlineColor;
-    const wName = nextColor === 1 ? myLogin : opponentName;
-    const bName = nextColor === 1 ? opponentName : myLogin;
-
-    await updateMyRoomState({ next_series_code: nextCode, next_series_color: -nextColor });
-
-    if (nextColor === 1) {
-        const wState = { mode: tc.raw, rated: true, invite: true, bo: seriesTargetWins, status: 'waiting', winner: 0, reason: '', draw_offer: '', move_num: 0, last_move: null, chat_id: 0, chat_sender: '', chat_text: '', updated_at: Date.now() };
-        await databases.createDocument(DB_ID, COL_ROOMS, `${nextCode}_W`, {
-            white: wName, black: bName, state: JSON.stringify(wState), moves: ''
-        }, [Permission.read(Role.users()), Permission.update(Role.user(myUserId))]);
-        await subscribeToRoom(nextCode, 1);
-    } else {
-        setTimeout(async () => {
-            await acceptInviteCode(nextCode, wName, tc.raw, true, seriesTargetWins);
-        }, 700);
     }
 }
 
@@ -581,12 +551,8 @@ function cancelSeriesMatch(fromNetwork = false) {
 
     updateSeriesUI();
 
-    if (!fromNetwork) {
-        if (mode === 'online' && p2pActive) {
-            sendP2PMessage({ type: 'cancel_series' });
-        } else if (mode === 'online' && onlineActive && currentRoomCode) {
-            updateMyRoomState({ cancel_series: myLogin });
-        }
+    if (!fromNetwork && mode === 'online' && p2pActive) {
+        sendP2PMessage({ type: 'cancel_series' });
     }
 
     const statusEl = document.getElementById('status');
@@ -643,7 +609,7 @@ function cleanupP2P(silent = false) {
 
     if (!silent) {
         const msg = document.getElementById('p2p-msg');
-        if (msg) msg.textContent = 'P2P-соединение закрыто';
+        if (msg) msg.textContent = 'Готово к созданию P2P-комнаты';
     }
 }
 
@@ -686,13 +652,21 @@ function setupP2PDataChannel(dc) {
         document.getElementById('chat-messages').innerHTML = '';
         document.getElementById('chat-box').classList.remove('hidden');
 
+        const p2pMsgEl = document.getElementById('p2p-msg');
+
         if (p2pIsHost) {
             const tc = parseTimeControl();
             const sf = parseSeriesFormat();
             resetSeriesState(sf.targetWins, sf.maxGames);
             p2pColor = 1;
             flipped = false;
-            document.getElementById('p2p-msg').textContent = 'Соперник подключился по P2P! Игра началась.';
+            const connectedText = 'Соперник подключился по P2P! Игра началась.';
+            p2pMsgEl.textContent = connectedText;
+            setTimeout(() => {
+                if (p2pMsgEl && p2pMsgEl.textContent === connectedText) {
+                    p2pMsgEl.textContent = 'Готово к созданию P2P-комнаты';
+                }
+            }, 10000);
             sendP2PMessage({
                 type: 'init',
                 tc: tc.raw,
@@ -704,7 +678,13 @@ function setupP2PDataChannel(dc) {
             initBoard();
             databases.deleteDocument(DB_ID, COL_ROOMS, `P2P_${p2pRoomId}_W`).catch(() => {});
         } else {
-            document.getElementById('p2p-msg').textContent = 'Подключено к хосту по P2P!';
+            const guestConnectedText = 'Подключено к хосту по P2P!';
+            p2pMsgEl.textContent = guestConnectedText;
+            setTimeout(() => {
+                if (p2pMsgEl && p2pMsgEl.textContent === guestConnectedText) {
+                    p2pMsgEl.textContent = 'Готово к созданию P2P-комнаты';
+                }
+            }, 10000);
             sendP2PMessage({
                 type: 'hello',
                 senderName: getDisplayName()
@@ -790,7 +770,8 @@ function setupP2PDataChannel(dc) {
 
     dc.onclose = () => {
         if (p2pActive) {
-            document.getElementById('p2p-msg').textContent = 'Соперник отключился от P2P-комнаты';
+            const p2pMsgEl = document.getElementById('p2p-msg');
+            if (p2pMsgEl) p2pMsgEl.textContent = 'Готово к созданию P2P-комнаты';
             p2pActive = false;
             stopClock();
             updateStatus();
@@ -825,7 +806,8 @@ async function createP2PRoom() {
         p2pPc.onconnectionstatechange = () => {
             if (p2pPc && (p2pPc.connectionState === 'failed' || p2pPc.connectionState === 'disconnected')) {
                 if (p2pActive) {
-                    document.getElementById('p2p-msg').textContent = 'P2P-соединение прервано';
+                    const p2pMsgEl = document.getElementById('p2p-msg');
+                    if (p2pMsgEl) p2pMsgEl.textContent = 'Готово к созданию P2P-комнаты';
                     p2pActive = false;
                     stopClock();
                     updateStatus();
@@ -958,7 +940,8 @@ async function joinP2PRoom(rawCode) {
         p2pPc.onconnectionstatechange = () => {
             if (p2pPc && (p2pPc.connectionState === 'failed' || p2pPc.connectionState === 'disconnected')) {
                 if (p2pActive) {
-                    document.getElementById('p2p-msg').textContent = 'P2P-соединение прервано';
+                    const p2pMsgEl = document.getElementById('p2p-msg');
+                    if (p2pMsgEl) p2pMsgEl.textContent = 'Готово к созданию P2P-комнаты';
                     p2pActive = false;
                     stopClock();
                     updateStatus();
@@ -1476,14 +1459,13 @@ async function sendDirectInvite(targetLogin) {
     onlineActive = false;
 
     const tc = parseTimeControl();
-    const sf = parseSeriesFormat();
     const code = Math.random().toString(36).substring(2, 7).toUpperCase();
     const wState = {
         mode: tc.raw,
         rated: true,
         invite: true,
-        bo: sf.targetWins,
-        boRaw: sf.raw,
+        bo: 1,
+        boRaw: '1|1',
         status: 'waiting',
         winner: 0,
         reason: '',
@@ -1506,7 +1488,8 @@ async function sendDirectInvite(targetLogin) {
         Permission.update(Role.user(myUserId))
     ]);
 
-    resetSeriesState(sf.targetWins, sf.maxGames);
+    applySeriesFormatRaw('1|1');
+    resetSeriesState(1, 1);
     document.getElementById('profile-modal').classList.add('hidden');
     switchMode('online', false);
     document.getElementById('room-code').textContent = code;
@@ -1516,7 +1499,7 @@ async function sendDirectInvite(targetLogin) {
     updateStatus();
 }
 
-async function acceptInviteCode(code, whiteName, rawMode, isRated, boVal = 1) {
+async function acceptInviteCode(code, whiteName, rawMode) {
     if (!myLogin || !myUserId || !code) return;
     await cancelSearchQueue();
     cleanupP2P(true);
@@ -1527,7 +1510,8 @@ async function acceptInviteCode(code, whiteName, rawMode, isRated, boVal = 1) {
         mode: rawMode || '180|2',
         rated: true,
         invite: true,
-        bo: boVal || 1,
+        bo: 1,
+        boRaw: '1|1',
         status: 'playing',
         winner: 0,
         reason: '',
@@ -1552,8 +1536,8 @@ async function acceptInviteCode(code, whiteName, rawMode, isRated, boVal = 1) {
         ]);
         document.getElementById('invite-popup-modal').classList.add('hidden');
         activeInvitePopup = null;
-        applySeriesFormatRaw(`${boVal || 1}|${(boVal || 1) * 2 - 1}`);
-        resetSeriesState(boVal || 1, (boVal || 1) * 2 - 1);
+        applySeriesFormatRaw('1|1');
+        resetSeriesState(1, 1);
         switchMode('online', false);
         await subscribeToRoom(code, -1);
     } catch {
@@ -1801,7 +1785,6 @@ async function checkIncomingInvites() {
             const st = getRoomState(doc);
             const tc = parseTimeControl(st.mode);
             const tcLabel = tc.baseSec > 0 ? `${Math.floor(tc.baseSec / 60)}+${tc.incSec}` : 'Без часов';
-            const boLabel = st.bo > 1 ? `, Bo${st.bo * 2 - 1}` : '';
 
             const li = document.createElement('li');
             const left = document.createElement('span');
@@ -1810,20 +1793,20 @@ async function checkIncomingInvites() {
             link.textContent = doc.white;
             link.onclick = () => openProfile(doc.white);
             left.appendChild(link);
-            left.appendChild(document.createTextNode(` [${tcLabel}${boLabel}, Рейтинг]`));
+            left.appendChild(document.createTextNode(` [${tcLabel}, Рейтинг]`));
             li.appendChild(left);
 
             const joinBtn = document.createElement('button');
             joinBtn.className = 'classic-btn primary-btn';
             joinBtn.style.width = 'auto';
             joinBtn.textContent = 'Принять';
-            joinBtn.onclick = () => acceptInviteCode(code, doc.white, st.mode, true, st.bo || 1);
+            joinBtn.onclick = () => acceptInviteCode(code, doc.white, st.mode);
             li.appendChild(joinBtn);
             invList.appendChild(li);
 
             if (!onlineActive && !p2pActive && !dismissedInviteCodes.has(code) && !activeInvitePopup) {
-                activeInvitePopup = { code, white: doc.white, mode: st.mode, rated: true, bo: st.bo || 1 };
-                document.getElementById('invite-popup-text').textContent = `Игрок ${doc.white} вызывает вас на рейтинговую игру (${tcLabel}${boLabel})!`;
+                activeInvitePopup = { code, white: doc.white, mode: st.mode };
+                document.getElementById('invite-popup-text').textContent = `Игрок ${doc.white} вызывает вас на рейтинговую игру (${tcLabel})!`;
                 document.getElementById('invite-popup-modal').classList.remove('hidden');
                 playGameSound('notify');
             }
@@ -1984,14 +1967,8 @@ async function handleOpponentRoomSnapshot(oppDoc, isReconnect = false) {
         applyTimeControlRaw(tc.raw);
         updateUserBadge();
 
-        if (oppState.boRaw && seriesTargetWins <= 1 && seriesMaxGames <= 1) {
-            applySeriesFormatRaw(oppState.boRaw);
-            const parsed = parseSeriesFormat(oppState.boRaw);
-            resetSeriesState(parsed.targetWins, parsed.maxGames);
-        } else if (oppState.bo && oppState.bo > 1 && seriesTargetWins <= 1) {
-            applySeriesFormatRaw(`${oppState.bo}|${oppState.bo * 2 - 1}`);
-            resetSeriesState(oppState.bo, oppState.bo * 2 - 1);
-        }
+        applySeriesFormatRaw('1|1');
+        resetSeriesState(1, 1);
 
         const cat = getRatingCategory(baseTimeSec, incTimeSec);
         const field = getCategoryField(cat);
@@ -2000,7 +1977,7 @@ async function handleOpponentRoomSnapshot(oppDoc, isReconnect = false) {
         opponentElo = oppData ? (oppSt[field] || 1200) : 1200;
 
         if (onlineColor === 1) {
-            await updateMyRoomState({ status: 'playing', mode: tc.raw, bo: seriesTargetWins, boRaw: `${seriesTargetWins}|${seriesMaxGames}` }, { black: opponentName });
+            await updateMyRoomState({ status: 'playing', mode: tc.raw, bo: 1, boRaw: '1|1' }, { black: opponentName });
         }
 
         onlineActive = true;
@@ -2032,6 +2009,7 @@ async function handleOpponentRoomSnapshot(oppDoc, isReconnect = false) {
             updateStatus();
             render();
             startClock();
+            scrollToBoardOnMobile();
         } else {
             initBoard();
         }
@@ -2064,24 +2042,6 @@ async function handleOpponentRoomSnapshot(oppDoc, isReconnect = false) {
         }
     }
 
-    if (oppState.cancel_series && oppState.cancel_series !== myLogin && (seriesTargetWins > 1 || seriesMaxGames > 1)) {
-        cancelSeriesMatch(true);
-    }
-
-    if (oppState.start_now_offer && oppState.start_now_offer !== myLogin && gameOver) {
-        const startBtn = document.getElementById('start-now-btn');
-        const acceptBtn = document.getElementById('accept-start-now-btn');
-        if (startBtn) startBtn.classList.add('hidden');
-        if (acceptBtn && acceptBtn.classList.contains('hidden')) {
-            acceptBtn.classList.remove('hidden');
-            playGameSound('notify');
-        }
-    }
-
-    if (oppState.start_now_accept && oppState.start_now_accept !== myLogin && gameOver && onlineColor === 1) {
-        triggerSeriesNextGame();
-    }
-
     if (oppState.status === 'finished' && !resultReported) {
         await updateMyRoomState({
             status: 'finished',
@@ -2090,25 +2050,6 @@ async function handleOpponentRoomSnapshot(oppDoc, isReconnect = false) {
         });
         await finishOnlineGame(oppState.winner, oppState.reason || 'Партия завершена');
     }
-
-    if (oppState.next_series_code && oppState.next_series_code !== currentRoomCode && gameOver) {
-        const nextCode = oppState.next_series_code;
-        const nextSide = oppState.next_series_color || -onlineColor;
-        seriesGameNum++;
-        seriesSideA = -seriesSideA;
-        onlineActive = false;
-        resultReported = false;
-        if (nextSide === 1) {
-            const tc = parseTimeControl();
-            const wState = { mode: tc.raw, rated: true, invite: true, bo: seriesTargetWins, boRaw: `${seriesTargetWins}|${seriesMaxGames}`, status: 'waiting', winner: 0, reason: '', draw_offer: '', move_num: 0, last_move: null, chat_id: 0, chat_sender: '', chat_text: '', updated_at: Date.now() };
-            await databases.createDocument(DB_ID, COL_ROOMS, `${nextCode}_W`, {
-                white: myLogin, black: opponentName, state: JSON.stringify(wState), moves: ''
-            }, [Permission.read(Role.users()), Permission.update(Role.user(myUserId))]);
-            await subscribeToRoom(nextCode, 1);
-        } else {
-            await acceptInviteCode(nextCode, opponentName, parseTimeControl().raw, true, seriesTargetWins);
-        }
-    }
 }
 async function startQuickMatch() {
     if (!myLogin || !myUserData || !myUserId) return;
@@ -2116,8 +2057,8 @@ async function startQuickMatch() {
     cleanupP2P(true);
     leaveRoomSubscription();
     onlineActive = false;
+    applySeriesFormatRaw('1|1');
     resetSeriesState(1, 1);
-    document.getElementById('series-format').value = '1|1';
 
     const tc = parseTimeControl();
     const cat = getRatingCategory(tc.baseSec, tc.incSec);
@@ -2169,6 +2110,7 @@ async function startQuickMatch() {
                     rated: true,
                     invite: false,
                     bo: 1,
+                    boRaw: '1|1',
                     status: 'playing',
                     winner: 0,
                     reason: '',
@@ -2216,6 +2158,7 @@ async function startQuickMatch() {
                     rated: true,
                     invite: false,
                     bo: 1,
+                    boRaw: '1|1',
                     status: 'playing',
                     winner: 0,
                     reason: '',
@@ -2273,18 +2216,15 @@ async function joinRoomByCode(rawCode) {
 
     await cancelSearchQueue();
     cleanupP2P(true);
-    const bo = wState.bo || 1;
-    const boRaw = wState.boRaw || `${bo}|${bo * 2 - 1}`;
-    applySeriesFormatRaw(boRaw);
-    const parsed = parseSeriesFormat(boRaw);
-    resetSeriesState(parsed.targetWins, parsed.maxGames);
+    applySeriesFormatRaw('1|1');
+    resetSeriesState(1, 1);
 
     const bState = {
         mode: wState.mode,
         rated: true,
         invite: Boolean(wState.invite),
-        bo: parsed.targetWins,
-        boRaw: parsed.raw,
+        bo: 1,
+        boRaw: '1|1',
         status: 'playing',
         winner: 0,
         reason: '',
@@ -2307,6 +2247,15 @@ async function joinRoomByCode(rawCode) {
     ]);
 
     await subscribeToRoom(code, -1);
+}
+
+function scrollToBoardOnMobile() {
+    if (window.innerWidth <= 900) {
+        const boardPanel = document.querySelector('.board-panel') || document.getElementById('board');
+        if (boardPanel) {
+            boardPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }
 }
 
 function initBoard() {
@@ -2357,6 +2306,7 @@ function initBoard() {
     updateStatus();
     render();
     startClock();
+    scrollToBoardOnMobile();
 
     if (mode === 'bot' && turn !== playerColor) {
         setTimeout(makeBotMove, 300);
@@ -2994,6 +2944,10 @@ function toggleZenMode(forceState = null) {
         btn.classList.toggle('active', isZen);
         btn.textContent = isZen ? 'Выйти из Дзен' : 'Режим Дзен';
     }
+    const footerExitBtn = document.getElementById('zen-exit-footer-btn');
+    if (footerExitBtn) {
+        footerExitBtn.classList.toggle('hidden', !isZen);
+    }
 }
 
 function switchMode(newMode, resetBoard = true) {
@@ -3034,6 +2988,10 @@ document.querySelectorAll('.nav-btn[data-mode]').forEach(btn => {
 
 onId('zen-mode-btn', 'click', () => {
     toggleZenMode();
+});
+
+onId('zen-exit-footer-btn', 'click', () => {
+    toggleZenMode(false);
 });
 
 onId('series-format', 'change', (e) => {
@@ -3080,7 +3038,7 @@ onId('cancel-series-btn', 'click', () => {
     cancelSeriesMatch(false);
 });
 
-onId('start-now-btn', 'click', async () => {
+onId('start-now-btn', 'click', () => {
     const btn = document.getElementById('start-now-btn');
     if (mode === 'online' && p2pActive) {
         btn.disabled = true;
@@ -3088,16 +3046,10 @@ onId('start-now-btn', 'click', async () => {
         sendP2PMessage({ type: 'start_now_offer' });
         return;
     }
-    if (mode === 'online' && onlineActive && currentRoomCode) {
-        btn.disabled = true;
-        btn.textContent = 'Ожидание согласия...';
-        await updateMyRoomState({ start_now_offer: myLogin });
-        return;
-    }
     triggerSeriesNextGame();
 });
 
-onId('accept-start-now-btn', 'click', async () => {
+onId('accept-start-now-btn', 'click', () => {
     const acceptBtn = document.getElementById('accept-start-now-btn');
     acceptBtn.disabled = true;
     if (mode === 'online' && p2pActive) {
@@ -3106,14 +3058,6 @@ onId('accept-start-now-btn', 'click', async () => {
         } else {
             sendP2PMessage({ type: 'start_now_accept' });
             startNextSeriesGame();
-        }
-        return;
-    }
-    if (mode === 'online' && onlineActive && currentRoomCode) {
-        if (onlineColor === 1) {
-            triggerSeriesNextGame();
-        } else {
-            await updateMyRoomState({ start_now_accept: myLogin });
         }
     }
 });
@@ -3333,7 +3277,17 @@ onId('bot-depth', 'change', () => {
 });
 
 onId('restart-btn', 'click', () => {
-    if (mode === 'online' && (onlineActive || p2pActive)) return;
+    if (mode === 'online') {
+        if (onlineActive || p2pActive) return;
+        if (myLogin && myUserData) {
+            startQuickMatch();
+        } else {
+            document.getElementById('net-msg').textContent = 'Войдите в аккаунт для рейтинговой игры на Эло';
+            const authBox = document.getElementById('auth-box');
+            if (authBox) authBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        return;
+    }
     resetSeriesState();
     initBoard();
 });
@@ -3532,14 +3486,13 @@ onId('create-room-btn', 'click', async () => {
     onlineActive = false;
 
     const tc = parseTimeControl();
-    const sf = parseSeriesFormat();
     const code = Math.random().toString(36).substring(2, 7).toUpperCase();
     const wState = {
         mode: tc.raw,
         rated: true,
         invite: false,
-        bo: sf.targetWins,
-        boRaw: sf.raw,
+        bo: 1,
+        boRaw: '1|1',
         status: 'waiting',
         winner: 0,
         reason: '',
@@ -3562,7 +3515,8 @@ onId('create-room-btn', 'click', async () => {
         Permission.update(Role.user(myUserId))
     ]);
 
-    resetSeriesState(sf.targetWins, sf.maxGames);
+    applySeriesFormatRaw('1|1');
+    resetSeriesState(1, 1);
     document.getElementById('room-code').textContent = code;
     document.getElementById('room-info').classList.remove('hidden');
     document.getElementById('net-msg').textContent = 'Рейтинговый стол создан! Передайте код или ссылку сопернику.';
@@ -3666,7 +3620,7 @@ onId('save-profile-btn', 'click', async () => {
 onId('accept-invite-popup-btn', 'click', () => {
     if (!activeInvitePopup) return;
     const p = activeInvitePopup;
-    acceptInviteCode(p.code, p.white, p.mode, p.rated, p.bo);
+    acceptInviteCode(p.code, p.white, p.mode);
 });
 
 const closeInvitePopup = () => {
