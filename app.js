@@ -11,6 +11,11 @@ const databases = new Databases(awClient);
 const account = new Account(awClient);
 const functions = new Functions(awClient);
 
+const P2P_ICE_SERVERS = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+];
+
 let board = [];
 let turn = 1;
 let mode = 'bot';
@@ -815,12 +820,7 @@ async function createP2PRoom() {
     document.getElementById('create-p2p-btn').classList.add('hidden');
 
     try {
-        p2pPc = new RTCPeerConnection({
-            iceServers: [
-                { urls: 'stun:stun.l.google.com:19302' },
-                { urls: 'stun:stun1.l.google.com:19302' }
-            ]
-        });
+        p2pPc = new RTCPeerConnection({ iceServers: P2P_ICE_SERVERS });
 
         p2pPc.onconnectionstatechange = () => {
             if (p2pPc && (p2pPc.connectionState === 'failed' || p2pPc.connectionState === 'disconnected')) {
@@ -863,7 +863,7 @@ async function createP2PRoom() {
         document.getElementById('p2p-share-url').value = shareUrl;
         document.getElementById('p2p-link-box').classList.remove('hidden');
         document.getElementById('disconnect-p2p-btn').classList.remove('hidden');
-        document.getElementById('p2p-msg').textContent = 'Комната готова! Отправьте ссылку другу (регистрация не нужна).';
+        document.getElementById('p2p-msg').textContent = `Код: ${shortCode} — ожидание друга...`;
         updateStatus();
 
         let answerApplied = false;
@@ -873,6 +873,7 @@ async function createP2PRoom() {
             if (ans && ans.sdp && ans.type === 'answer') {
                 answerApplied = true;
                 stopP2PSignaling();
+                document.getElementById('p2p-msg').textContent = 'Друг найден, установка прямого канала...';
                 await p2pPc.setRemoteDescription(new RTCSessionDescription({ type: ans.type, sdp: ans.sdp }));
             }
         };
@@ -894,10 +895,10 @@ async function createP2PRoom() {
                     await applyGuestAnswer(list.documents[0]);
                 }
             } catch {}
-        }, 2000);
-    } catch {
-        document.getElementById('p2p-msg').textContent = 'Ошибка создания P2P-комнаты';
+        }, 1500);
+    } catch (err) {
         cleanupP2P(true);
+        document.getElementById('p2p-msg').textContent = `Ошибка создания: ${err && err.message ? err.message : 'нет доступа к базе'}`;
     }
 }
 
@@ -923,7 +924,7 @@ async function joinP2PRoom(rawCode) {
     p2pIsHost = false;
     p2pRoomId = clean;
 
-    document.getElementById('p2p-msg').textContent = `Подключение к P2P-комнате ${clean}...`;
+    document.getElementById('p2p-msg').textContent = `Поиск комнаты ${clean}...`;
     document.getElementById('create-p2p-btn').classList.add('hidden');
 
     try {
@@ -935,24 +936,20 @@ async function joinP2PRoom(rawCode) {
         ]);
         const wDoc = wList.documents[0];
         if (!wDoc) {
-            document.getElementById('p2p-msg').textContent = `Комната ${clean} не найдена`;
             cleanupP2P(true);
+            document.getElementById('p2p-msg').textContent = `Комната ${clean} не найдена`;
             return;
         }
 
         const offerData = safeParseJson(wDoc.state, null);
         if (!offerData || !offerData.sdp) {
-            document.getElementById('p2p-msg').textContent = `Комната ${clean} повреждена`;
             cleanupP2P(true);
+            document.getElementById('p2p-msg').textContent = `Комната ${clean} повреждена`;
             return;
         }
 
-        p2pPc = new RTCPeerConnection({
-            iceServers: [
-                { urls: 'stun:stun.l.google.com:19302' },
-                { urls: 'stun:stun1.l.google.com:19302' }
-            ]
-        });
+        document.getElementById('p2p-msg').textContent = 'Комната найдена, обмен ключами...';
+        p2pPc = new RTCPeerConnection({ iceServers: P2P_ICE_SERVERS });
 
         p2pPc.ondatachannel = (event) => {
             setupP2PDataChannel(event.channel);
@@ -995,10 +992,11 @@ async function joinP2PRoom(rawCode) {
             Permission.delete(Role.any())
         ]);
 
+        document.getElementById('p2p-msg').textContent = 'Ожидание ответа от хоста...';
         document.getElementById('disconnect-p2p-btn').classList.remove('hidden');
-    } catch {
-        document.getElementById('p2p-msg').textContent = `Не удалось подключиться к комнате ${clean}`;
+    } catch (err) {
         cleanupP2P(true);
+        document.getElementById('p2p-msg').textContent = `Ошибка входа: ${err && err.message ? err.message : clean}`;
     }
 }
 async function applySavedSettings() {
@@ -1069,7 +1067,9 @@ async function applySavedSettings() {
                 await completeAuth(doc, acc.$id);
             }
         }
-    } catch {}
+    } catch {
+        localStorage.removeItem('cookieFallback');
+    }
 }
 
 function getPositionKey(b, nextTurn) {
@@ -1388,16 +1388,25 @@ async function completeAuth(userDoc, uid) {
     refreshGlobalLists();
 }
 
-async function logoutCleanup(msgText) {
+async function logoutCleanup(msgText, skipServerCalls = false) {
     localStorage.removeItem('checkers_active_room');
-    await cancelSearchQueue();
+    stopP2PSignaling();
     leaveRoomSubscription();
-    if (myLogin) {
-        await callServer({ action: 'update_profile', login: myLogin, ping: true, offline: true });
+    if (queueTimer) {
+        clearInterval(queueTimer);
+        queueTimer = null;
     }
-    try {
-        await account.deleteSession('current');
-    } catch {}
+    if (!skipServerCalls && myLogin) {
+        try {
+            await callServer({ action: 'update_profile', login: myLogin, ping: true, offline: true });
+        } catch {}
+    }
+    if (!skipServerCalls) {
+        try {
+            await account.deleteSession('current');
+        } catch {}
+    }
+    localStorage.removeItem('cookieFallback');
     myUserId = null;
     myLogin = null;
     myUserData = null;
@@ -3014,15 +3023,20 @@ function switchMode(newMode, resetBoard = true) {
     }
 }
 
+function onId(id, event, handler) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(event, handler);
+}
+
 document.querySelectorAll('.nav-btn[data-mode]').forEach(btn => {
     btn.addEventListener('click', () => switchMode(btn.dataset.mode));
 });
 
-document.getElementById('zen-mode-btn').addEventListener('click', () => {
+onId('zen-mode-btn', 'click', () => {
     toggleZenMode();
 });
 
-document.getElementById('series-format').addEventListener('change', (e) => {
+onId('series-format', 'change', (e) => {
     const customBox = document.getElementById('custom-series-box');
     if (e.target.value === 'custom') {
         customBox.classList.remove('hidden');
@@ -3039,12 +3053,12 @@ document.getElementById('series-format').addEventListener('change', (e) => {
     }
 });
 
-document.getElementById('custom-series-wins').addEventListener('input', (e) => {
+onId('custom-series-wins', 'input', (e) => {
     const w = Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 1));
     document.getElementById('custom-series-max').value = Math.min(100, w * 2 - 1);
 });
 
-document.getElementById('apply-custom-series-btn').addEventListener('click', () => {
+onId('apply-custom-series-btn', 'click', () => {
     const parsed = parseSeriesFormat('custom');
     resetSeriesState(parsed.targetWins, parsed.maxGames);
     if (mode === 'online' && p2pActive && p2pIsHost) {
@@ -3055,18 +3069,18 @@ document.getElementById('apply-custom-series-btn').addEventListener('click', () 
     }
 });
 
-document.getElementById('reset-series-btn').addEventListener('click', () => {
+onId('reset-series-btn', 'click', () => {
     if (mode === 'online') return;
     resetSeriesState();
     initBoard();
 });
 
-document.getElementById('cancel-series-btn').addEventListener('click', () => {
+onId('cancel-series-btn', 'click', () => {
     if (!confirm('Отменить текущую серию матчей?')) return;
     cancelSeriesMatch(false);
 });
 
-document.getElementById('start-now-btn').addEventListener('click', async () => {
+onId('start-now-btn', 'click', async () => {
     const btn = document.getElementById('start-now-btn');
     if (mode === 'online' && p2pActive) {
         btn.disabled = true;
@@ -3083,7 +3097,7 @@ document.getElementById('start-now-btn').addEventListener('click', async () => {
     triggerSeriesNextGame();
 });
 
-document.getElementById('accept-start-now-btn').addEventListener('click', async () => {
+onId('accept-start-now-btn', 'click', async () => {
     const acceptBtn = document.getElementById('accept-start-now-btn');
     acceptBtn.disabled = true;
     if (mode === 'online' && p2pActive) {
@@ -3104,7 +3118,7 @@ document.getElementById('accept-start-now-btn').addEventListener('click', async 
     }
 });
 
-document.getElementById('series-pause-select').addEventListener('change', (e) => {
+onId('series-pause-select', 'change', (e) => {
     const val = e.target.value;
     const customBox = document.getElementById('custom-pause-box');
     if (val === 'custom') {
@@ -3120,13 +3134,13 @@ document.getElementById('series-pause-select').addEventListener('change', (e) =>
     localStorage.setItem('checkers_series_pause', String(seriesPauseSec));
 });
 
-document.getElementById('custom-pause-input').addEventListener('input', (e) => {
+onId('custom-pause-input', 'input', (e) => {
     const val = Math.max(1, Math.min(3600, parseInt(e.target.value, 10) || 1));
     const unitEl = document.getElementById('custom-pause-unit');
     if (unitEl) unitEl.textContent = formatCustomPauseUnit(val);
 });
 
-document.getElementById('apply-custom-pause-btn').addEventListener('click', () => {
+onId('apply-custom-pause-btn', 'click', () => {
     const customSec = Math.max(1, Math.min(3600, parseInt(document.getElementById('custom-pause-input').value, 10) || 30));
     document.getElementById('custom-pause-input').value = customSec;
     seriesPauseSec = customSec;
@@ -3135,7 +3149,7 @@ document.getElementById('apply-custom-pause-btn').addEventListener('click', () =
     localStorage.setItem('checkers_series_pause', String(seriesPauseSec));
 });
 
-document.getElementById('guest-nick-input').addEventListener('input', (e) => {
+onId('guest-nick-input', 'input', (e) => {
     const val = e.target.value.trim().slice(0, 16);
     if (e.target.value.length > 16) e.target.value = val;
     localStorage.setItem('checkers_display_name', val);
@@ -3145,51 +3159,51 @@ document.getElementById('guest-nick-input').addEventListener('input', (e) => {
     updateSeriesUI();
 });
 
-document.getElementById('create-p2p-btn').addEventListener('click', () => {
+onId('create-p2p-btn', 'click', () => {
     createP2PRoom();
 });
 
-document.getElementById('disconnect-p2p-btn').addEventListener('click', () => {
+onId('disconnect-p2p-btn', 'click', () => {
     cleanupP2P(false);
     initBoard();
 });
 
-document.getElementById('copy-p2p-btn').addEventListener('click', () => {
+onId('copy-p2p-btn', 'click', () => {
     const url = document.getElementById('p2p-share-url').value;
     if (!url) return;
     navigator.clipboard.writeText(url);
     document.getElementById('p2p-msg').textContent = 'P2P-ссылка скопирована в буфер обмена!';
 });
 
-document.getElementById('join-p2p-btn').addEventListener('click', () => {
+onId('join-p2p-btn', 'click', () => {
     joinP2PRoom(document.getElementById('join-p2p-input').value);
 });
 
-document.getElementById('share-btn').addEventListener('click', () => {
+onId('share-btn', 'click', () => {
     document.getElementById('share-msg').textContent = '';
     generateShareCard('square');
     document.getElementById('share-modal').classList.remove('hidden');
 });
 
-document.getElementById('close-share-btn').addEventListener('click', () => {
+onId('close-share-btn', 'click', () => {
     document.getElementById('share-modal').classList.add('hidden');
 });
 
-document.getElementById('share-modal').addEventListener('click', (e) => {
+onId('share-modal', 'click', (e) => {
     if (e.target.id === 'share-modal') {
         document.getElementById('share-modal').classList.add('hidden');
     }
 });
 
-document.getElementById('share-fmt-square').addEventListener('click', () => {
+onId('share-fmt-square', 'click', () => {
     generateShareCard('square');
 });
 
-document.getElementById('share-fmt-story').addEventListener('click', () => {
+onId('share-fmt-story', 'click', () => {
     generateShareCard('story');
 });
 
-document.getElementById('share-download-btn').addEventListener('click', () => {
+onId('share-download-btn', 'click', () => {
     const img = document.getElementById('share-preview-img');
     if (!img.src) return;
     const a = document.createElement('a');
@@ -3199,12 +3213,12 @@ document.getElementById('share-download-btn').addEventListener('click', () => {
     document.getElementById('share-msg').textContent = 'Картинка сохранена!';
 });
 
-document.getElementById('share-copy-text-btn').addEventListener('click', () => {
+onId('share-copy-text-btn', 'click', () => {
     navigator.clipboard.writeText(buildShareInviteText());
     document.getElementById('share-msg').textContent = 'Текст и ссылка-вызов скопированы!';
 });
 
-document.getElementById('share-native-btn').addEventListener('click', async () => {
+onId('share-native-btn', 'click', async () => {
     const text = buildShareInviteText();
     const url = `${location.origin}${location.pathname}`;
     if (navigator.share && shareCanvasBlob) {
@@ -3222,68 +3236,67 @@ document.getElementById('share-native-btn').addEventListener('click', async () =
     document.getElementById('share-msg').textContent = 'Ссылка-вызов скопирована! Нажмите «Скачать PNG» для отправки картинки.';
 });
 
-document.getElementById('open-settings-btn').addEventListener('click', () => {
+onId('open-settings-btn', 'click', () => {
     document.getElementById('settings-modal').classList.remove('hidden');
 });
 
-document.getElementById('close-settings-btn').addEventListener('click', () => {
+onId('close-settings-btn', 'click', () => {
     document.getElementById('settings-modal').classList.add('hidden');
 });
 
-document.getElementById('settings-modal').addEventListener('click', (e) => {
+onId('settings-modal', 'click', (e) => {
     if (e.target.id === 'settings-modal') {
         document.getElementById('settings-modal').classList.add('hidden');
     }
 });
 
-document.getElementById('theme-color-select').addEventListener('change', (e) => {
+onId('theme-color-select', 'change', (e) => {
     applySiteTheme(e.target.value, null);
 });
 
-document.getElementById('theme-mode-select').addEventListener('change', (e) => {
+onId('theme-mode-select', 'change', (e) => {
     applySiteTheme(null, e.target.value);
 });
 
-document.getElementById('board-theme-select').addEventListener('change', (e) => {
+onId('board-theme-select', 'change', (e) => {
     applyBoardTheme(e.target.value);
 });
 
-document.getElementById('must-highlight-btn').addEventListener('click', (e) => {
+onId('must-highlight-btn', 'click', (e) => {
     showMustMoveHighlight = !showMustMoveHighlight;
     localStorage.setItem('checkers_highlight', showMustMoveHighlight ? '1' : '0');
     e.target.textContent = showMustMoveHighlight ? 'Подсветка: Вкл' : 'Подсветка: Выкл';
     render();
 });
 
-document.getElementById('movable-highlight-btn').addEventListener('click', (e) => {
+onId('movable-highlight-btn', 'click', (e) => {
     showMovableHighlight = !showMovableHighlight;
     localStorage.setItem('checkers_movable', showMovableHighlight ? '1' : '0');
     e.target.textContent = showMovableHighlight ? 'Доступные: Вкл' : 'Доступные: Выкл';
     render();
 });
 
-document.getElementById('sound-toggle-btn').addEventListener('click', (e) => {
+onId('sound-toggle-btn', 'click', (e) => {
     soundEnabled = !soundEnabled;
     localStorage.setItem('checkers_sound', soundEnabled ? '1' : '0');
     e.target.textContent = soundEnabled ? 'Звук: Вкл' : 'Звук: Выкл';
 });
 
-document.getElementById('logout-btn').addEventListener('click', () => {
+onId('logout-btn', 'click', () => {
     logoutCleanup('Вы вышли из аккаунта');
 });
 
-document.getElementById('delete-account-btn').addEventListener('click', async () => {
+onId('delete-account-btn', 'click', async () => {
     if (!myLogin) return;
     if (!confirm(`Безвозвратно удалить аккаунт "${myLogin}" из базы?`)) return;
     const target = myLogin;
-    try {
-        await databases.deleteDocument(DB_ID, COL_QUEUE, target);
-    } catch {}
+    leaveRoomSubscription();
+    stopP2PSignaling();
     await callServer({ action: 'delete_account', login: target });
-    await logoutCleanup('Аккаунт удалён');
+    await logoutCleanup('Аккаунт удалён', true);
 });
 
-document.getElementById('time-control').addEventListener('change', (e) => {
+onId('time-control', 'change', (e) => {
     const customBox = document.getElementById('custom-time-box');
     if (e.target.value === 'custom') {
         customBox.classList.remove('hidden');
@@ -3298,7 +3311,7 @@ document.getElementById('time-control').addEventListener('change', (e) => {
     }
 });
 
-document.getElementById('apply-custom-time-btn').addEventListener('click', () => {
+onId('apply-custom-time-btn', 'click', () => {
     const tc = parseTimeControl('custom');
     localStorage.setItem('checkers_custom_tc', tc.raw);
     updateUserBadge();
@@ -3308,21 +3321,16 @@ document.getElementById('apply-custom-time-btn').addEventListener('click', () =>
     }
 });
 
-document.getElementById('player-color').addEventListener('change', () => {
+onId('player-color', 'change', () => {
     resetSeriesState();
     initBoard();
 });
 
-document.getElementById('bot-depth').addEventListener('change', () => {
+onId('bot-depth', 'change', () => {
     if (mode === 'bot' && !gameOver && turn !== playerColor) {
         makeBotMove();
     }
 });
-
-function onId(id, event, handler) {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener(event, handler);
-}
 
 onId('restart-btn', 'click', () => {
     if (mode === 'online' && (onlineActive || p2pActive)) return;
@@ -3457,6 +3465,7 @@ onId('login-btn', 'click', async () => {
     msg.textContent = 'Вход...';
     try {
         try { await account.deleteSession('current'); } catch {}
+        localStorage.removeItem('cookieFallback');
         await account.createEmailPasswordSession(`${login}@shashki.app`, pass);
         const acc = await account.get();
         let doc = await getUserDoc(login);
@@ -3490,6 +3499,7 @@ onId('reg-btn', 'click', async () => {
     msg.textContent = 'Создание профиля...';
     try {
         try { await account.deleteSession('current'); } catch {}
+        localStorage.removeItem('cookieFallback');
         await account.create(ID.unique(), `${login}@shashki.app`, pass, login);
         await account.createEmailPasswordSession(`${login}@shashki.app`, pass);
         const acc = await account.get();
